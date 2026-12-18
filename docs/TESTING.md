@@ -10,7 +10,7 @@ Run `cargo test --workspace`. The network tests simulate the phone, the network 
 | Jitter, loss, repeats, freezes | Simulated networks |
 | Sound card that asks unevenly | Copies behaviour seen in VB-CABLE |
 | Hostile packets | 200,000 random packets, no crash |
-| Phone engine, with a fake microphone | Over real TCP and UDP: mic stays closed until a paired PC connects (strangers and unsealed packets get nothing), pairing saves the PC, a saved PC reconnects without a code, three rejected codes close pairing, a second PC is turned away while the same PC may reconnect, closing the connection or forgetting the PC stops the audio, closes 3 seconds after the PC goes, mute, failed mic, every quality |
+| Phone engine, with a fake microphone | Over real TCP and UDP: mic stays closed until a paired PC connects (strangers and unsealed packets get nothing), pairing saves the PC, a saved PC reconnects without a code, three rejected codes close pairing, a second PC is turned away while the same PC may reconnect, closing the connection or forgetting the PC stops the audio, only one pairing runs at a time (a second PC asking during pairing is told the phone is busy, so one "it matches" can never pair two PCs; checked the test fails without this), a flood of 200 silent connections is turned away and a paired PC connects right after, closes 3 seconds after the PC goes, mute, failed mic, every quality |
 | Secure link (`mic-link`) | Both sides learn each other's keys, same six digits on both sides, someone in the middle gets different digits (20 tries), a PC changing its number after seeing the phone's is caught, every flipped bit in a datagram is rejected, replays and packets older than 1,024 rejected while late ones within the window are accepted, packets cannot be reflected or moved to another session, tampered control messages fail, garbage and random datagrams never crash, other protocol versions are told to update. Checked that the tests fail when the replay check, the commitment check or the phone's paired-PC check is removed |
 | Effects (`mic-dsp`) | High-pass, every EQ band, noise suppression strength and its exact delay, gate, limiter, automatic level, live changes, damaged input. Echo removal (also with speaker sound in bursts and 400 ms late), steady hiss, background learning, ignoring silence, automatic level ignoring a fan switching on. The whole chain takes about 0.15 ms per 10 ms frame |
 | Presets and saved settings | Each preset is named, in range and different where intended; saved settings read back exactly, a damaged file falls back line by line; checked the round-trip test fails when one value is saved wrong. Live with the fake phone: preset and change kept for the next connect |
@@ -72,6 +72,10 @@ On this PC, `mic-cli connect` against the fake phone: pairing with code confirma
 ### Discovery, 2026-12-17
 
 A test announces a device from this PC through Windows and finds it with the same search the PC tool uses: name, port, ID and a local address. With the fake phone running, `mic-cli find` listed it as not paired, then as paired after pairing, and `connect` with no address found it and called it. Windows always announces this PC's own network address, where the fake phone does not listen, so the last step (the call connecting) was not possible on one PC.
+
+### Found in a security review, 2026-12-17
+
+Two PCs pairing at the same moment could both have been paired by one "it matches": only timing kept it from happening in tests. Fixed by allowing one pairing at a time. Connections still in their handshake are now capped at 32, so a flood cannot use up the phone's threads; while a flood holds those places, a paired PC may have to wait up to 5 seconds.
 
 ## Not tested yet
 

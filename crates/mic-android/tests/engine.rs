@@ -463,3 +463,66 @@ fn closing_the_connection_or_forgetting_the_pc_stops_the_audio() {
     let got = phone.pc(&mine).dial(&phone, |_, _| true);
     assert!(matches!(got, Err(Error::Refused(Refusal::NotPaired))));
 }
+
+#[test]
+fn one_yes_pairs_only_one_pc_even_when_two_ask_at_once() {
+    let phone = Phone::start(&[]);
+    phone.door.open_pairing();
+    let dial_in_background = |phone: &Phone| {
+        let (tcp, fp, id) = (phone.tcp, phone.door.fingerprint(), Identity::generate());
+        std::thread::spawn(move || {
+            let r = dial(
+                tcp,
+                &id,
+                "Test PC",
+                |k| mic_link::fingerprint(k) == fp,
+                |_, _| true,
+            );
+            (r.is_ok(), Instant::now())
+        })
+    };
+    let first = dial_in_background(&phone);
+    // Let the first reach the code screen, then a second PC asks too.
+    let end = Instant::now() + Duration::from_secs(5);
+    while phone.door.pair_view().code.is_none() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let second = dial_in_background(&phone);
+    // A second PC is told the phone is busy at once, not left waiting.
+    let (second_paired, second_done) = second.join().unwrap();
+    assert!(!second_paired);
+    assert!(
+        phone.door.pair_view().code.is_some(),
+        "the first PC's code stays on screen"
+    );
+    // The person says yes once, to the code on screen.
+    phone.door.answer(true);
+    let (first_paired, _) = first.join().unwrap();
+    assert!(first_paired);
+    assert_eq!(phone.door.known().len(), 1);
+    assert!(second_done.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_paired_pc_connects_straight_after_a_flood_of_silent_connections() {
+    let pc_id = Identity::generate();
+    let phone = Phone::start(&[&pc_id]);
+    // Connections that never say anything, as someone on the Wi-Fi could open.
+    let flood: Vec<_> = (0..200)
+        .filter_map(|_| std::net::TcpStream::connect(phone.tcp).ok())
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    // The phone turns away what it cannot hold, and keeps going.
+    assert!(!phone.shared.stop.load(std::sync::atomic::Ordering::Relaxed));
+    drop(flood);
+    std::thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    let mut pc = phone.connected(&pc_id);
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "took {:?}",
+        started.elapsed()
+    );
+    let (statuses, _) = pc.talk(NORMAL, 200);
+    assert_eq!(statuses[0].state, PhoneState::Live);
+}

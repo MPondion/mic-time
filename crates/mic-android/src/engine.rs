@@ -7,7 +7,7 @@
 
 use std::io::ErrorKind;
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
@@ -180,6 +180,9 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 const MAX_FAILED: u32 = 3;
 /// A stranger gets this long to finish the handshake.
 const HANDSHAKE_WITHIN: Duration = Duration::from_secs(5);
+/// Connections still in their handshake at once. More are closed straight
+/// away, so a flood cannot use up the phone's threads.
+const MAX_WAITING: usize = 32;
 
 #[derive(Default)]
 struct Pairing {
@@ -188,6 +191,19 @@ struct Pairing {
     /// The code on screen and the PC it belongs to.
     code: Option<(u32, String)>,
     answer: Option<bool>,
+    /// One pairing at a time, so one "it matches" can only ever pair one PC.
+    in_progress: bool,
+}
+
+/// Ends the pairing in progress however `pair` returns.
+struct PairingTurn<'a>(&'a Door);
+
+impl Drop for PairingTurn<'_> {
+    fn drop(&mut self) {
+        let mut p = self.0.pairing.lock().unwrap();
+        p.in_progress = false;
+        p.code = None;
+    }
 }
 
 struct Active {
@@ -205,6 +221,7 @@ pub struct Door {
     pairing: Mutex<Pairing>,
     active: Mutex<Option<Active>>,
     next_id: AtomicU64,
+    waiting: AtomicUsize,
 }
 
 /// What the pairing screen shows.
@@ -224,13 +241,17 @@ impl Door {
             pairing: Mutex::new(Pairing::default()),
             active: Mutex::new(None),
             next_id: AtomicU64::new(1),
+            waiting: AtomicUsize::new(0),
         }
     }
 
     pub fn open_pairing(&self) {
         let mut p = self.pairing.lock().unwrap();
+        // Reopening must not let a second pairing start beside a running one.
         *p = Pairing {
             open_until: Some(Instant::now() + PAIRING_OPEN),
+            in_progress: p.in_progress,
+            code: p.code.take(),
             ..Pairing::default()
         };
     }
@@ -299,6 +320,11 @@ pub fn serve(listener: TcpListener, door: Arc<Door>, shared: Arc<Shared>) {
     while !shared.stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, from)) if is_local(from.ip()) => {
+                if door.waiting.fetch_add(1, Ordering::AcqRel) >= MAX_WAITING {
+                    door.waiting.fetch_sub(1, Ordering::AcqRel);
+                    drop(stream);
+                    continue;
+                }
                 let (door, shared) = (door.clone(), shared.clone());
                 let _ = std::thread::Builder::new()
                     .name("mic-door".into())
@@ -323,7 +349,21 @@ pub fn serve(listener: TcpListener, door: Arc<Door>, shared: Arc<Shared>) {
     }
 }
 
-fn welcome(mut tcp: TcpStream, door: &Door, shared: &Shared) -> Result<(), LinkError> {
+fn welcome(tcp: TcpStream, door: &Door, shared: &Shared) -> Result<(), LinkError> {
+    let mut counted = true;
+    let r = welcome_counted(tcp, door, shared, &mut counted);
+    if counted {
+        door.waiting.fetch_sub(1, Ordering::AcqRel);
+    }
+    r
+}
+
+fn welcome_counted(
+    mut tcp: TcpStream,
+    door: &Door,
+    shared: &Shared,
+    counted: &mut bool,
+) -> Result<(), LinkError> {
     tcp.set_nonblocking(false)?;
     tcp.set_nodelay(true)?;
     tcp.set_read_timeout(Some(HANDSHAKE_WITHIN))?;
@@ -358,6 +398,9 @@ fn welcome(mut tcp: TcpStream, door: &Door, shared: &Shared) -> Result<(), LinkE
         return Err(LinkError::Refused(Refusal::Busy));
     }
     s.send_control(&mut tcp, Control::Welcome)?;
+    // Past the handshake: no longer counts towards MAX_WAITING.
+    door.waiting.fetch_sub(1, Ordering::AcqRel);
+    *counted = false;
     let id = door.next_id.fetch_add(1, Ordering::Relaxed);
     let name = s.peer.name.clone();
     *door.active.lock().unwrap() = Some(Active {
@@ -404,6 +447,16 @@ fn pair(
     door: &Door,
     shared: &Shared,
 ) -> Result<(), LinkError> {
+    {
+        let mut p = door.pairing.lock().unwrap();
+        if p.in_progress {
+            drop(p);
+            s.send_control(tcp, Control::Refuse(Refusal::Busy))?;
+            return Err(LinkError::Refused(Refusal::Busy));
+        }
+        p.in_progress = true;
+    }
+    let _turn = PairingTurn(door);
     s.send_control(tcp, Control::PairBegin)?;
     let code = match mic_link::pair_as_phone(s, tcp) {
         Ok(c) => c,
