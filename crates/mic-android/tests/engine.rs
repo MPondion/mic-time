@@ -1,0 +1,465 @@
+//! Runs the phone engine on this PC with a fake microphone, real TCP and UDP,
+//! and a PC that pairs, connects and listens the way the real one does.
+
+use std::net::{SocketAddr, TcpListener, UdpSocket};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use mic_android::engine::{Door, Microphone, Saved, Shared, Sink, run, serve};
+use mic_codec::{Decoder, Quality};
+use mic_core::packet::{AudioPacket, FrameLen};
+use mic_core::playout::FrameDecoder;
+use mic_link::{Connected, Error, Identity, MAX_DATAGRAM, Refusal, dial};
+use mic_net::{Hello, PhoneState, Settings, Status};
+
+/// Delivers a steady tone in uneven bursts, like a real phone.
+#[derive(Clone, Default)]
+struct FakeMic {
+    opened: Arc<AtomicU32>,
+    is_open: Arc<AtomicBool>,
+    broken: Arc<AtomicBool>,
+    unplug: Arc<AtomicBool>,
+}
+
+struct OpenMic(Arc<AtomicBool>, Option<JoinHandle<()>>);
+
+impl Drop for OpenMic {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+        self.1.take().unwrap().join().unwrap();
+    }
+}
+
+impl Microphone for FakeMic {
+    type Open = OpenMic;
+
+    fn open(&self, mut sink: Sink) -> Result<(OpenMic, String), String> {
+        if self.broken.load(Ordering::SeqCst) {
+            return Err("broken".into());
+        }
+        self.opened.fetch_add(1, Ordering::SeqCst);
+        self.is_open.store(true, Ordering::SeqCst);
+        let (is_open, unplug) = (self.is_open.clone(), self.unplug.clone());
+        let thread = std::thread::spawn(move || {
+            let (start, mut n) = (Instant::now(), 0usize);
+            while is_open.load(Ordering::SeqCst) {
+                let due = (start.elapsed().as_secs_f64() * 48_000.0) as usize;
+                let audio: Vec<f32> = (n..due)
+                    .map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5)
+                    .collect();
+                n = due;
+                sink.push(&audio);
+                if unplug.swap(false, Ordering::SeqCst) {
+                    sink.tap.failed.store(true, Ordering::Relaxed);
+                }
+                std::thread::sleep(Duration::from_millis(3));
+            }
+        });
+        Ok((OpenMic(self.is_open.clone(), Some(thread)), "fake".into()))
+    }
+}
+
+struct Phone {
+    mic: FakeMic,
+    shared: Arc<Shared>,
+    door: Arc<Door>,
+    threads: Vec<JoinHandle<()>>,
+    tcp: SocketAddr,
+    udp: SocketAddr,
+}
+
+/// A PC: its identity, its socket, and its connection once dialled.
+struct Pc {
+    id: Identity,
+    socket: UdpSocket,
+    link: Option<Connected>,
+    to: SocketAddr,
+}
+
+const NORMAL: Settings = Settings {
+    quality: Quality::Balanced,
+    frame: FrameLen::Ms10,
+    repeat: false,
+};
+
+impl Phone {
+    /// A phone that already knows `paired`.
+    fn start(paired: &[&Identity]) -> Self {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (tcp, udp) = (listener.local_addr().unwrap(), socket.local_addr().unwrap());
+        let known = paired
+            .iter()
+            .map(|p| Saved {
+                key: p.public,
+                name: "Saved PC".into(),
+            })
+            .collect();
+        let door = Arc::new(Door::new(Identity::generate(), "Test phone", known));
+        let (mic, shared) = (FakeMic::default(), Arc::new(Shared::default()));
+        let (m, s, d) = (mic.clone(), shared.clone(), door.clone());
+        let engine = std::thread::spawn(move || run(&socket, &m, &s, &d));
+        let (s, d) = (shared.clone(), door.clone());
+        let doorman = std::thread::spawn(move || serve(listener, d, s));
+        Self {
+            mic,
+            shared,
+            door,
+            threads: vec![engine, doorman],
+            tcp,
+            udp,
+        }
+    }
+
+    fn pc(&self, id: &Identity) -> Pc {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_millis(20)))
+            .unwrap();
+        Pc {
+            id: id.clone(),
+            socket,
+            link: None,
+            to: self.udp,
+        }
+    }
+
+    /// Connects a PC the phone knows. Knows the phone too.
+    fn connected(&self, id: &Identity) -> Pc {
+        let mut pc = self.pc(id);
+        pc.dial(self, |_, _| panic!("asked to pair")).unwrap();
+        pc
+    }
+
+    /// Answers on the phone once a code appears; returns the code shown.
+    fn answer_when_asked(&self, matches: bool) -> std::thread::JoinHandle<u32> {
+        let door = self.door.clone();
+        std::thread::spawn(move || {
+            let end = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < end {
+                if let Some((code, _)) = door.pair_view().code {
+                    door.answer(matches);
+                    return code;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("no code shown");
+        })
+    }
+}
+
+impl Pc {
+    fn dial(
+        &mut self,
+        phone: &Phone,
+        confirm: impl FnMut(u32, &str) -> bool,
+    ) -> Result<bool, Error> {
+        let known_phone = phone.door.fingerprint();
+        let c = dial(
+            phone.tcp,
+            &self.id,
+            "Test PC",
+            |k| mic_link::fingerprint(k) == known_phone,
+            confirm,
+        )?;
+        let fresh = c.newly_paired;
+        self.link = Some(c);
+        Ok(fresh)
+    }
+
+    /// Says hello once, then listens. Returns statuses and opened audio packets.
+    fn talk(&mut self, settings: Settings, ms: u64) -> (Vec<Status>, Vec<Vec<u8>>) {
+        let hello = Hello {
+            settings,
+            stamp: 77,
+        };
+        let mut wire = [0; MAX_DATAGRAM];
+        let link = self.link.as_mut().unwrap();
+        let n = link.session.seal(&hello.write(), &mut wire).unwrap();
+        self.socket.send_to(&wire[..n], self.to).unwrap();
+        self.listen(ms)
+    }
+
+    fn listen(&mut self, ms: u64) -> (Vec<Status>, Vec<Vec<u8>>) {
+        let (mut statuses, mut audio) = (Vec::new(), Vec::new());
+        let end = Instant::now() + Duration::from_millis(ms);
+        let mut data = [0; MAX_DATAGRAM];
+        let mut inner = [0; MAX_DATAGRAM];
+        while Instant::now() < end {
+            if let Ok(len) = self.socket.recv(&mut data) {
+                let link = self.link.as_mut().unwrap();
+                let opened = link
+                    .session
+                    .open(&data[..len], &mut inner)
+                    .expect("unsealed packet");
+                match Status::parse(opened) {
+                    Some(s) => statuses.push(s),
+                    None => audio.push(opened.to_vec()),
+                }
+            }
+        }
+        (statuses, audio)
+    }
+}
+
+impl Drop for Phone {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+        for t in self.threads.drain(..) {
+            let ended = t.join();
+            if !std::thread::panicking() {
+                ended.unwrap();
+            }
+        }
+        if !std::thread::panicking() {
+            assert!(!self.mic.is_open.load(Ordering::SeqCst), "mic left open");
+        }
+    }
+}
+
+#[test]
+fn the_microphone_stays_closed_until_a_paired_pc_connects() {
+    let mine = Identity::generate();
+    let phone = Phone::start(&[&mine]);
+    // A stranger is refused, and an unsealed hello gets no answer at all.
+    let mut stranger = phone.pc(&Identity::generate());
+    let got = stranger.dial(&phone, |_, _| true);
+    assert!(
+        matches!(got, Err(Error::Refused(Refusal::NotPaired))),
+        "{:?}",
+        got.err()
+    );
+    let plain = Hello {
+        settings: NORMAL,
+        stamp: 1,
+    };
+    stranger.socket.send_to(&plain.write(), phone.udp).unwrap();
+    let mut data = [0; MAX_DATAGRAM];
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        stranger.socket.recv(&mut data).is_err(),
+        "stranger got an answer"
+    );
+    assert_eq!(phone.mic.opened.load(Ordering::SeqCst), 0);
+
+    let mut pc = phone.connected(&mine);
+    let (statuses, audio) = pc.talk(NORMAL, 500);
+    assert_eq!(statuses[0].state, PhoneState::Live);
+    assert_eq!(statuses[0].stamp, 77);
+    assert!(audio.len() > 30, "{} packets", audio.len());
+    assert_eq!(phone.shared.view.lock().unwrap().peer, "Test PC");
+}
+
+#[test]
+fn audio_arrives_whole_at_every_setting() {
+    let doubled = Settings {
+        quality: Quality::High,
+        frame: FrameLen::Ms5,
+        repeat: true,
+    };
+    let raw = Settings {
+        quality: Quality::Uncompressed,
+        ..NORMAL
+    };
+    for s in [NORMAL, doubled, raw] {
+        let mine = Identity::generate();
+        let phone = Phone::start(&[&mine]);
+        let (_, audio) = phone.connected(&mine).talk(s, 800);
+        let mut decoder = Decoder::new().unwrap();
+        let mut heard = vec![0f32; s.frame.samples()];
+        let mut last = None;
+        let mut peak = 0f32;
+        for (i, data) in audio.iter().enumerate() {
+            let p = AudioPacket::parse(data).unwrap();
+            assert_eq!(p.frame, s.frame);
+            assert_eq!(p.previous.is_some(), s.repeat && i > 0);
+            if let Some(l) = last {
+                assert_eq!(p.seq, l + 1);
+            }
+            last = Some(p.seq);
+            assert!(decoder.decode(p.codec, p.audio, &mut heard));
+            if i > 5 {
+                peak = heard.iter().fold(peak, |m, v| m.max(v.abs()));
+            }
+        }
+        assert!((0.45..0.56).contains(&peak), "{s:?}: peak {peak}");
+        assert_eq!(phone.shared.dropped.load(Ordering::Relaxed), 0);
+    }
+}
+
+#[test]
+fn mute_sends_silence_but_keeps_the_link() {
+    let mine = Identity::generate();
+    let phone = Phone::start(&[&mine]);
+    let mut pc = phone.connected(&mine);
+    pc.talk(NORMAL, 200);
+    assert!(phone.shared.take_peak() > 0.4);
+    phone.shared.muted.store(true, Ordering::Relaxed);
+    let (statuses, _) = pc.talk(NORMAL, 200);
+    assert!(statuses[0].muted);
+    phone.shared.take_peak();
+    let (_, audio) = pc.listen(200);
+    assert!(audio.len() > 10);
+    assert_eq!(phone.shared.take_peak(), 0.0);
+}
+
+#[test]
+fn the_microphone_closes_when_the_pc_goes_away_and_reopens_later() {
+    let mine = Identity::generate();
+    let phone = Phone::start(&[&mine]);
+    let mut pc = phone.connected(&mine);
+    let (_, first) = pc.talk(NORMAL, 300);
+    pc.listen(3_300);
+    assert!(!phone.mic.is_open.load(Ordering::SeqCst));
+    assert!(!phone.shared.view.lock().unwrap().live);
+    std::thread::sleep(Duration::from_millis(1_000));
+    let (_, again) = pc.talk(NORMAL, 300);
+    let seq = |p: &Vec<u8>| AudioPacket::parse(p).unwrap().seq;
+    let skipped = seq(&again[0]) - seq(&first[0]);
+    // About 4.6 seconds passed, so about 460 frame numbers of 10 ms.
+    assert!((440..520).contains(&skipped), "skipped {skipped}");
+}
+
+#[test]
+fn a_microphone_that_fails_is_reported_and_retried() {
+    let mine = Identity::generate();
+    let phone = Phone::start(&[&mine]);
+    let mut pc = phone.connected(&mine);
+    phone.mic.broken.store(true, Ordering::SeqCst);
+    let (statuses, _) = pc.talk(NORMAL, 200);
+    assert_eq!(statuses[0].state, PhoneState::MicFailed);
+    phone.mic.broken.store(false, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(1_000));
+    let (statuses, _) = pc.talk(NORMAL, 200);
+    assert_eq!(statuses[0].state, PhoneState::Live);
+
+    phone.mic.unplug.store(true, Ordering::SeqCst);
+    pc.listen(200);
+    assert!(!phone.mic.is_open.load(Ordering::SeqCst));
+    std::thread::sleep(Duration::from_millis(1_000));
+    let (statuses, audio) = pc.talk(NORMAL, 300);
+    assert_eq!(statuses[0].state, PhoneState::Live);
+    assert!(!audio.is_empty());
+}
+
+#[test]
+fn pairing_saves_the_pc_and_is_not_needed_again() {
+    let phone = Phone::start(&[]);
+    phone.door.open_pairing();
+    let mut pc = phone.pc(&Identity::generate());
+    let asked = phone.answer_when_asked(true);
+    let mut shown_on_pc = 0;
+    let fresh = pc
+        .dial(&phone, |code, name| {
+            assert_eq!(name, "Test phone");
+            shown_on_pc = code;
+            true
+        })
+        .unwrap();
+    assert!(fresh);
+    assert_eq!(asked.join().unwrap(), shown_on_pc, "codes differ");
+    let saved = phone.door.known();
+    assert_eq!((saved.len(), saved[0].name.as_str()), (1, "Test PC"));
+    assert_eq!(saved[0].key, pc.id.public);
+    // Pairing closes after one PC.
+    assert!(!phone.door.pair_view().open);
+    let (statuses, _) = pc.talk(NORMAL, 200);
+    assert_eq!(statuses[0].state, PhoneState::Live);
+}
+
+#[test]
+fn a_saved_pc_reconnects_without_pairing() {
+    let mine = Identity::generate();
+    let phone = Phone::start(&[]);
+    phone.door.open_pairing();
+    let asked = phone.answer_when_asked(true);
+    let mut pc = phone.pc(&mine);
+    assert!(pc.dial(&phone, |_, _| true).unwrap());
+    asked.join().unwrap();
+    drop(pc);
+    std::thread::sleep(Duration::from_millis(700));
+    let mut pc = phone.pc(&mine);
+    assert!(
+        !pc.dial(&phone, |_, _| panic!("asked to pair again"))
+            .unwrap()
+    );
+    assert_eq!(pc.talk(NORMAL, 200).0[0].state, PhoneState::Live);
+}
+
+#[test]
+fn a_rejected_code_saves_nothing_and_three_rejections_close_pairing() {
+    let phone = Phone::start(&[]);
+    phone.door.open_pairing();
+    for round in 0..3 {
+        let asked = phone.answer_when_asked(false);
+        let got = phone.pc(&Identity::generate()).dial(&phone, |_, _| true);
+        asked.join().unwrap();
+        let want = if round < 2 {
+            Refusal::PairingRejected
+        } else {
+            Refusal::PairingClosed
+        };
+        assert!(
+            matches!(got, Err(Error::Refused(r)) if r == want),
+            "round {round}"
+        );
+    }
+    assert!(phone.door.known().is_empty());
+    assert!(!phone.door.pair_view().open);
+    let got = phone.pc(&Identity::generate()).dial(&phone, |_, _| true);
+    assert!(matches!(got, Err(Error::Refused(Refusal::NotPaired))));
+    // The PC saying no is also a refusal.
+    phone.door.open_pairing();
+    let asked = phone.answer_when_asked(true);
+    let got = phone.pc(&Identity::generate()).dial(&phone, |_, _| false);
+    asked.join().unwrap();
+    assert!(matches!(got, Err(Error::Refused(Refusal::PairingRejected))));
+    assert!(phone.door.known().is_empty());
+}
+
+#[test]
+fn a_second_pc_is_turned_away_but_the_same_pc_may_reconnect() {
+    let (a, b) = (Identity::generate(), Identity::generate());
+    let phone = Phone::start(&[&a, &b]);
+    let mut first = phone.connected(&a);
+    assert_eq!(first.talk(NORMAL, 200).0[0].state, PhoneState::Live);
+    let got = phone.pc(&b).dial(&phone, |_, _| true);
+    assert!(matches!(got, Err(Error::Refused(Refusal::Busy))));
+    // A after a network change: the new connection replaces the old one.
+    let mut again = phone.connected(&a);
+    let (statuses, audio) = again.talk(NORMAL, 300);
+    assert_eq!(statuses[0].state, PhoneState::Live);
+    assert!(audio.len() > 10);
+    // The old session's packets are now ignored.
+    let (old, _) = first.talk(NORMAL, 200);
+    assert!(old.is_empty());
+}
+
+#[test]
+fn closing_the_connection_or_forgetting_the_pc_stops_the_audio() {
+    let mine = Identity::generate();
+    let phone = Phone::start(&[&mine]);
+    let mut pc = phone.connected(&mine);
+    pc.talk(NORMAL, 200);
+    assert!(phone.mic.is_open.load(Ordering::SeqCst));
+    drop(pc.link.take().unwrap().tcp);
+    std::thread::sleep(Duration::from_millis(1_000));
+    assert!(
+        !phone.mic.is_open.load(Ordering::SeqCst),
+        "mic still open after the PC left"
+    );
+
+    let mut pc = phone.connected(&mine);
+    pc.talk(NORMAL, 200);
+    assert!(phone.mic.is_open.load(Ordering::SeqCst));
+    phone.door.forget(&mine.public);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !phone.mic.is_open.load(Ordering::SeqCst),
+        "forgotten PC still heard"
+    );
+    let got = phone.pc(&mine).dial(&phone, |_, _| true);
+    assert!(matches!(got, Err(Error::Refused(Refusal::NotPaired))));
+}

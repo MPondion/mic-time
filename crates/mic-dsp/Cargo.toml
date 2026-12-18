@@ -1,0 +1,17 @@
+[package]
+name = "mic-dsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mic-core = { path = "../mic-core" }
+# RNNoise noise suppression in pure Rust (BSD-3). Without the command-line tool.
+nnnoiseless = { version = "0.5.2", default-features = false }
+# WebRTC echo cancellation and steady-noise removal, in pure Rust (BSD-3).
+sonora = "0.3"
+# Lock-free hand-over of new settings to the audio thread (MIT/Apache).
+rtrb = "0.3"
+
+[lints]
+workspace = true

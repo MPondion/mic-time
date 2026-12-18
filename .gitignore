@@ -1,0 +1,15 @@
+# Build output
+target/
+dist/
+*.apk
+*.wav
+# Android and Gradle
+.gradle/
+local.properties
+apps/android/build/
+apps/android/app/build/
+.idea/
+*.iml
+# Never commit keys or test identities
+identity.bin
+mic-home/

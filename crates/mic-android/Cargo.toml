@@ -1,0 +1,39 @@
+[package]
+name = "mic-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+mic-core = { path = "../mic-core" }
+mic-codec = { path = "../mic-codec" }
+mic-net = { path = "../mic-net" }
+mic-link = { path = "../mic-link" }
+# Lock-free queue from the microphone callback to the sender (MIT/Apache).
+rtrb = "0.3"
+# Generates the Kotlin side of this library (MPL-2.0, used unmodified).
+uniffi = "0.33"
+# Random code from the operating system (MIT/Apache).
+getrandom = "0.3"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Safe AAudio wrapper (MIT/Apache).
+ndk = { version = "0.9", default-features = false, features = ["audio", "api-level-29"] }
+libc = "0.2"
+
+[lints]
+workspace = true
+
+# Only for the fake phone example on Windows, to announce itself like the app.
+[target.'cfg(windows)'.dev-dependencies]
+mic-win = { path = "../mic-win" }

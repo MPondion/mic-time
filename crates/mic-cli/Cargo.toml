@@ -1,0 +1,18 @@
+[package]
+name = "mic-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mic-core = { path = "../mic-core" }
+mic-codec = { path = "../mic-codec" }
+mic-dsp = { path = "../mic-dsp" }
+mic-net = { path = "../mic-net" }
+mic-link = { path = "../mic-link" }
+mic-win = { path = "../mic-win" }
+# Lock-free queue from the network thread to the audio thread (MIT/Apache).
+rtrb = "0.3"
+
+[lints]
+workspace = true

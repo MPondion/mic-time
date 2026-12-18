@@ -1,0 +1,12 @@
+[package]
+name = "mic-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mic-core = { path = "../mic-core" }
+mic-codec = { path = "../mic-codec" }
+
+[lints]
+workspace = true

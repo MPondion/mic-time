@@ -1,0 +1,87 @@
+# Testing
+
+## Automated
+
+Run `cargo test --workspace`. The network tests simulate the phone, the network and the sound card with virtual time.
+
+| Covered | How |
+|---|---|
+| Clock drift | Eight simulated hours at +100 and -100 ppm: delay moves less than 5 ms, no gaps |
+| Jitter, loss, repeats, freezes | Simulated networks |
+| Sound card that asks unevenly | Copies behaviour seen in VB-CABLE |
+| Hostile packets | 200,000 random packets, no crash |
+| Phone engine, with a fake microphone | Over real TCP and UDP: mic stays closed until a paired PC connects (strangers and unsealed packets get nothing), pairing saves the PC, a saved PC reconnects without a code, three rejected codes close pairing, a second PC is turned away while the same PC may reconnect, closing the connection or forgetting the PC stops the audio, closes 3 seconds after the PC goes, mute, failed mic, every quality |
+| Secure link (`mic-link`) | Both sides learn each other's keys, same six digits on both sides, someone in the middle gets different digits (20 tries), a PC changing its number after seeing the phone's is caught, every flipped bit in a datagram is rejected, replays and packets older than 1,024 rejected while late ones within the window are accepted, packets cannot be reflected or moved to another session, tampered control messages fail, garbage and random datagrams never crash, other protocol versions are told to update. Checked that the tests fail when the replay check, the commitment check or the phone's paired-PC check is removed |
+| Effects (`mic-dsp`) | High-pass, every EQ band, noise suppression strength and its exact delay, gate, limiter, automatic level, live changes, damaged input. Echo removal (also with speaker sound in bursts and 400 ms late), steady hiss, background learning, ignoring silence, automatic level ignoring a fan switching on. The whole chain takes about 0.15 ms per 10 ms frame |
+| Presets and saved settings | Each preset is named, in range and different where intended; saved settings read back exactly, a damaged file falls back line by line; checked the round-trip test fails when one value is saved wrong. Live with the fake phone: preset and change kept for the next connect |
+| Opus and uncompressed | Round trip at every quality and frame length, damaged data, concealment |
+
+## Measured on Liam's laptop, 2026-12-17
+
+Windows 11, VB-CABLE, release build. Sender, receiver and recorder ran on the same PC, so **this excludes the phone and real Wi-Fi**. Each run lasted about 21 seconds.
+
+| Run | Delay to recording app (middle) | Gaps |
+|---|---|---|
+| Cable alone, nothing of ours | 73 ms (68 in another run) | - |
+| Low latency, 5 ms frames | 79 ms | - |
+| Normal | 94 ms (82 in another run) | - |
+| Normal, ordinary 10 ms Windows buffers | 137 ms | - |
+| Stable, 5% loss, 15 ms jitter, frames repeated | 111 ms | - |
+| Tone, balanced quality, 15 ms jitter, +100 ppm | - | 0 |
+| Tone, uncompressed | - | 0 |
+
+- **Most of the delay is the virtual cable and its recording side.** Results vary by about 10 ms between runs.
+- Small Windows buffers save roughly 40 ms compared with ordinary ones.
+- The gap counter was checked both ways: it found 52 of 58 gaps when packets were dropped on purpose, and 32 when the buffer fault below was put back.
+- Filling one audio buffer took at most 0.14 ms.
+
+### Fault found and fixed
+
+With one buffer queued, VB-CABLE's habit of taking two at once lost slices of audio and slowly raised the delay. Two are now queued, and the delay logic allows for uneven requests.
+
+### Unexplained
+
+The cable's recording side changes the level by itself: a steady tone starts near 0.9 and settles near 0.38 when 0.5 is sent. It happens without our audio path, so it looks like automatic gain from Windows or Nahimic. Find out before tuning voice quality.
+
+## Galaxy A54 over real Wi-Fi, 2026-12-17
+
+Android 17, Normal preset, Balanced quality, screen on. First 40 seconds:
+
+| Measure | Result |
+|---|---|
+| Microphone mode | Low latency, exclusive, 2 ms bursts |
+| Delay inside the phone's microphone path, as Android reports it | 6.4-7.6 ms |
+| Network round trip | 4.1-6.2 ms |
+| Packets lost | 0 of about 3,970 |
+| Output ran dry | once |
+| Estimated delay, voice to PC | 36-48 ms |
+
+The estimate adds up measured parts. It leaves out the Windows output and the virtual cable, which added about 70 ms by themselves in the earlier test. The whole path has not been measured with a real sound.
+
+### Fault found and fixed: effects
+
+- The high-pass filter never switched on when it started enabled. Found by the test.
+- Huge values in damaged audio made the noise library panic, which would stop the audio. Input is now capped at 4 times full scale.
+- RNNoise's voice detector called pink noise switching on a voice, so automatic level boosted it 8 dB. Speech now also has to swing in level like syllables.
+- Start-up silence was learned as the room (-138 dB). Digital silence is now ignored.
+
+### Secure link with the fake phone, 2026-12-17
+
+On this PC, `mic-cli connect` against the fake phone: pairing with code confirmation, the phone saved, connecting again without a code, and the fake phone killed and restarted mid-call. The PC called again by itself and audio resumed without pairing, with 0 packets lost afterwards.
+
+### Discovery, 2026-12-17
+
+A test announces a device from this PC through Windows and finds it with the same search the PC tool uses: name, port, ID and a local address. With the fake phone running, `mic-cli find` listed it as not paired, then as paired after pairing, and `connect` with no address found it and called it. Windows always announces this PC's own network address, where the fake phone does not listen, so the last step (the call connecting) was not possible on one PC.
+
+## Not tested yet
+
+- The secure link on the real phone, including Android Keystore storage and the pairing screen
+- Discovery of the real phone (Android's announcement, and Windows resolving its address)
+
+- Echo cancellation, steady-noise removal and background learning with a real voice and real speakers. Liam confirmed on 2026-12-17 that automatic level ended the cutting out, and heard a bad echo from his speakers, which led to echo cancellation
+- Echo cancellation when the speaker and phone clocks drift apart for a long time
+
+- Screen off, Wi-Fi dropouts, encryption (not written), sleep and wake, unplugging devices
+- Windows 10, VoiceMeeter
+- Discord and WhatsApp
+- A clean one-hour run. The first was stopped after 28 minutes because another test played into the same cable. Until then nothing was lost and the delay always came back to about 18 ms, rising to about 40 ms while big builds ran. The output ran dry 21 times, probably from those builds. Repeat on an idle PC
