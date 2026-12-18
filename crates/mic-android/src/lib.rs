@@ -72,6 +72,8 @@ pub struct Snapshot {
     pub pair_code: String,
     /// The PC asking to pair.
     pub pair_with: String,
+    /// "It matches" was tapped; waiting for the person at the PC.
+    pub pair_waiting: bool,
 }
 
 #[derive(uniffi::Object)]
@@ -132,6 +134,7 @@ impl PhoneMic {
 
     /// Lets a new PC pair for two minutes.
     pub fn open_pairing(&self) {
+        self.shared.view.lock().unwrap().error.clear();
         self.door.open_pairing();
     }
 
@@ -192,6 +195,7 @@ impl PhoneMic {
             pairing_open: pair.open,
             pair_code,
             pair_with,
+            pair_waiting: pair.waiting_for_pc,
         }
     }
 

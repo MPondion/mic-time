@@ -84,13 +84,16 @@ Android 17, app targeting API 37, on the home Wi-Fi. `mic-cli connect` with no a
 ### Faults found
 
 - Fixed: the PC accepted only the exact word `yes`, so "it matches" refused the pairing. It now reads yes/no in ordinary words and asks again when unclear (tested).
-- Open: after "It matches" the phone keeps showing the code with no sign it is waiting for the PC.
-- Open: the PC names the phone "Connected Device", and an old error stays on the phone's screen after pairing opens.
-- Open: the PC keeps waiting for an answer after the phone's 60 seconds have run out.
+- Fixed: after "It matches" the phone kept showing the code with no sign it was waiting for the PC. It now says to confirm on the PC (engine test; the screen itself not yet seen during a real pairing).
+- Fixed: an old error stayed on the phone's screen after pairing opened. Opening pairing or starting one clears it (engine test).
+- Fixed: the PC kept waiting for an answer after the phone's 60 seconds ran out. Both now share one time limit, and the PC says pairing stopped (test).
+- Not a fault: the PC called the phone "Connected Device" because that is the phone's own name in Android's settings.
+
+After the fixed app was installed over the old one, the phone still listed MY-PC, and `connect` reconnected with no code, encrypted, keeping the effect changes made during the call.
 
 ## Not tested yet
 
-- Connecting again without a code on the real phone, and after the phone restarts (Android Keystore storage)
+- Reconnecting after the phone itself restarts (only an app update was tested)
 - The Android 17 local-network permission prompt, and what happens when it is refused
 
 - Echo cancellation, steady-noise removal and background learning over a long call, and in a call where the other person reports what they hear

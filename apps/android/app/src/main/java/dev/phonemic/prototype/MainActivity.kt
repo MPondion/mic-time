@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun On(running: Running) {
         val now = running.now
-        if (now.pairCode.isNotEmpty()) return Pairing(now.pairCode, now.pairWith)
+        if (now.pairCode.isNotEmpty()) return Pairing(now.pairCode, now.pairWith, now.pairWaiting)
         val title = when {
             now.live && now.muted -> "Muted"
             now.live -> "Live on ${now.peer}"
@@ -150,8 +150,13 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Pairing(code: String, pc: String) {
+    private fun Pairing(code: String, pc: String, waiting: Boolean) {
         Text("$pc wants to connect", style = MaterialTheme.typography.headlineSmall)
+        if (waiting) {
+            Text(code, style = MaterialTheme.typography.displayMedium)
+            Text("Now confirm the same code on $pc. Pairing finishes when both sides have said yes, or stops after a minute.")
+            return
+        }
         Text("Does the PC show this code?")
         Text(code, style = MaterialTheme.typography.displayMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

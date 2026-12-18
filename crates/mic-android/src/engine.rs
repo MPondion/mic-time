@@ -174,8 +174,7 @@ pub struct Saved {
 
 /// How long pairing stays open after the person asks for it.
 pub const PAIRING_OPEN: Duration = Duration::from_secs(120);
-/// How long the person has to compare the codes.
-const ANSWER_WITHIN: Duration = Duration::from_secs(60);
+use mic_link::ANSWER_WITHIN;
 /// Failed pairings before pairing closes by itself.
 const MAX_FAILED: u32 = 3;
 /// A stranger gets this long to finish the handshake.
@@ -230,6 +229,8 @@ pub struct PairView {
     pub open: bool,
     /// Six digits to compare, and the PC asking.
     pub code: Option<(u32, String)>,
+    /// The person said it matches; the PC has not confirmed yet.
+    pub waiting_for_pc: bool,
 }
 
 impl Door {
@@ -272,6 +273,7 @@ impl Door {
         PairView {
             open: p.open_until.is_some_and(|t| Instant::now() < t),
             code: p.code.clone(),
+            waiting_for_pc: p.code.is_some() && p.answer == Some(true),
         }
     }
 
@@ -470,6 +472,8 @@ fn pair(
         p.code = Some((code, s.peer.name.clone()));
         p.answer = None;
     }
+    // An earlier refusal no longer applies once a pairing is under way.
+    shared.view.lock().unwrap().error.clear();
     tcp.set_read_timeout(Some(ANSWER_WITHIN + HANDSHAKE_WITHIN))?;
     let asked = Instant::now();
     let yes = loop {

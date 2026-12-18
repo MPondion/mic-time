@@ -28,6 +28,9 @@ pub const PORT: u16 = 47_801;
 /// What the phone announces on the local network (mDNS / DNS-SD), with TXT
 /// properties `id` (its fingerprint) and `v` (this protocol version).
 pub const SERVICE: &str = "_micit._tcp";
+/// How long each person has to compare the pairing codes. Both sides give up
+/// after this, so neither is left waiting for an answer that cannot come.
+pub const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
 /// Datagrams stay below this so they are never split by the network.
 pub const MAX_DATAGRAM: usize = 1_200;
 const TAG: usize = 16;

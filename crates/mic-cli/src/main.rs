@@ -7,7 +7,8 @@ mod keys;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{self, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use mic_codec::{Decoder, Encoder, Quality};
@@ -435,6 +436,23 @@ struct Asked {
     quit: AtomicBool,
 }
 
+/// Every line typed into the console. One thread reads them all, so a prompt
+/// that gives up never leaves a reader behind to swallow the next line.
+fn typed() -> &'static Mutex<mpsc::Receiver<String>> {
+    static LINES: OnceLock<Mutex<mpsc::Receiver<String>>> = OnceLock::new();
+    LINES.get_or_init(|| {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines().map_while(std::result::Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Mutex::new(rx)
+    })
+}
+
 /// Reads effect changes typed into the console while audio plays.
 /// `remember` saves every change, so the next connect starts the same way.
 fn type_to_adjust(mut controls: Controls, mut effects: Effects, remember: bool) -> Arc<Asked> {
@@ -447,7 +465,8 @@ fn type_to_adjust(mut controls: Controls, mut effects: Effects, remember: bool) 
     println!("Type a change, like 'noise 50' or 'gate -45', then Enter.");
     println!("Also: 'status' for levels and delay, 'help' for every effect, 'quit' to stop.");
     std::thread::spawn(move || {
-        for line in std::io::stdin().lines().map_while(std::result::Result::ok) {
+        let lines = typed().lock().unwrap();
+        for line in lines.iter() {
             let mut words = line.split_whitespace();
             let name = words.next().unwrap_or_default();
             match name {
@@ -1011,6 +1030,22 @@ fn code_answer(line: &str) -> Option<bool> {
     None
 }
 
+/// Waits up to `within` for a clear yes or no; `None` if time ran out.
+fn wait_for_answer(lines: &mpsc::Receiver<String>, within: Duration) -> Option<bool> {
+    let until = Instant::now() + within;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        match lines.recv_timeout(left) {
+            Ok(line) => match code_answer(&line) {
+                Some(yes) => return Some(yes),
+                None => println!("Please type yes or no."),
+            },
+            Err(RecvTimeoutError::Timeout) => return None,
+            Err(RecvTimeoutError::Disconnected) => return Some(false),
+        }
+    }
+}
+
 fn dial(
     to: SocketAddr,
     me: &mic_link::Identity,
@@ -1034,20 +1069,17 @@ fn dial(
             println!(
                 "Does it match? Type yes or no and press Enter, then answer on the phone too."
             );
-            loop {
-                let mut line = String::new();
-                match std::io::stdin().read_line(&mut line) {
-                    Ok(0) | Err(_) => return false,
-                    Ok(_) => {}
+            match wait_for_answer(&typed().lock().unwrap(), mic_link::ANSWER_WITHIN) {
+                Some(true) => {
+                    println!("Now tap It matches on the phone.");
+                    true
                 }
-                match code_answer(&line) {
-                    Some(yes) => {
-                        if yes {
-                            println!("Now tap It matches on the phone.");
-                        }
-                        return yes;
-                    }
-                    None => println!("Please type yes or no."),
+                Some(false) => false,
+                None => {
+                    println!(
+                        "No answer within a minute, so pairing stopped. Run connect again to retry."
+                    );
+                    false
                 }
             }
         },
@@ -1447,6 +1479,19 @@ mod tests {
         };
         assert_eq!(e, want);
         assert_eq!(effects_from_words(""), Effects::default());
+    }
+
+    #[test]
+    fn the_pairing_prompt_gives_up_when_time_runs_out() {
+        let (tx, rx) = channel();
+        let started = Instant::now();
+        assert_eq!(wait_for_answer(&rx, Duration::from_millis(200)), None);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        tx.send("hmm".into()).unwrap();
+        tx.send("it matches".into()).unwrap();
+        assert_eq!(wait_for_answer(&rx, Duration::from_secs(5)), Some(true));
+        drop(tx);
+        assert_eq!(wait_for_answer(&rx, Duration::from_secs(5)), Some(false));
     }
 
     #[test]

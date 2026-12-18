@@ -2,12 +2,12 @@
 //! and a PC that pairs, connects and listens the way the real one does.
 
 use std::net::{SocketAddr, TcpListener, UdpSocket};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mic_android::engine::{Door, Microphone, Saved, Shared, Sink, run, serve};
+use mic_android::engine::{Door, Microphone, PairView, Saved, Shared, Sink, run, serve};
 use mic_codec::{Decoder, Quality};
 use mic_core::packet::{AudioPacket, FrameLen};
 use mic_core::playout::FrameDecoder;
@@ -501,6 +501,61 @@ fn one_yes_pairs_only_one_pc_even_when_two_ask_at_once() {
     assert!(first_paired);
     assert_eq!(phone.door.known().len(), 1);
     assert!(second_done.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn after_it_matches_the_phone_shows_it_is_waiting_for_the_pc() {
+    let phone = Phone::start(&[]);
+    phone.shared.view.lock().unwrap().error = "an earlier refusal".into();
+    phone.door.open_pairing();
+    let door = phone.door.clone();
+    let shared = phone.shared.clone();
+    // The PC's person takes their time: they answer only once the phone
+    // person has said yes, and note what the phone showed meanwhile.
+    let seen = Arc::new(Mutex::new(None));
+    let saw = seen.clone();
+    let pc = {
+        let (tcp, fp, id) = (phone.tcp, phone.door.fingerprint(), Identity::generate());
+        std::thread::spawn(move || {
+            dial(
+                tcp,
+                &id,
+                "Test PC",
+                |k| mic_link::fingerprint(k) == fp,
+                |_, _| {
+                    let end = Instant::now() + Duration::from_secs(5);
+                    while !door.pair_view().waiting_for_pc && Instant::now() < end {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    let v = door.pair_view();
+                    *saw.lock().unwrap() = Some((
+                        v.waiting_for_pc,
+                        v.code.is_some(),
+                        shared.view.lock().unwrap().error.clone(),
+                    ));
+                    true
+                },
+            )
+            .is_ok()
+        })
+    };
+    let end = Instant::now() + Duration::from_secs(5);
+    while phone.door.pair_view().code.is_none() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        !phone.door.pair_view().waiting_for_pc,
+        "not before the person answers"
+    );
+    phone.door.answer(true);
+    assert!(pc.join().unwrap());
+    let (waiting, code_shown, error) = seen.lock().unwrap().clone().unwrap();
+    assert!(
+        waiting && code_shown,
+        "the phone said it was waiting for the PC"
+    );
+    assert_eq!(error, "", "the old refusal was cleared when pairing began");
+    assert_eq!(phone.door.pair_view(), PairView::default());
 }
 
 #[test]
