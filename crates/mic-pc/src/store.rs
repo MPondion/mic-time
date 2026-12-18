@@ -8,6 +8,14 @@ use mic_link::Identity;
 
 use crate::Result;
 
+fn read_optional(name: &str) -> Result<Option<String>> {
+    match std::fs::read_to_string(folder()?.join(name)) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
 fn folder() -> Result<PathBuf> {
     let base = std::env::var_os("MIC_HOME")
         .map(PathBuf::from)
@@ -19,15 +27,22 @@ fn folder() -> Result<PathBuf> {
 
 /// The effect settings saved by the last connect, as typed words.
 pub fn effects() -> Result<Option<String>> {
-    match std::fs::read_to_string(folder()?.join("effects.txt")) {
-        Ok(t) => Ok(Some(t)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
-    }
+    read_optional("effects.txt")
 }
 
 pub fn save_effects(words: &str) -> Result<()> {
     Ok(std::fs::write(folder()?.join("effects.txt"), words)?)
+}
+
+/// The output device the person chose, by its Windows id.
+pub fn output() -> Result<Option<String>> {
+    Ok(read_optional("output.txt")?
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty()))
+}
+
+pub fn save_output(device_id: &str) -> Result<()> {
+    Ok(std::fs::write(folder()?.join("output.txt"), device_id)?)
 }
 
 /// Loads this PC's identity, creating it on first use.

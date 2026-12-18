@@ -806,6 +806,7 @@ dependencies = [
  "mic-dsp",
  "mic-link",
  "mic-net",
+ "mic-pc",
  "mic-win",
  "rtrb",
 ]
@@ -847,6 +848,19 @@ version = "0.1.0"
 dependencies = [
  "mic-codec",
  "mic-core",
+]
+
+[[package]]
+name = "mic-pc"
+version = "0.1.0"
+dependencies = [
+ "mic-codec",
+ "mic-core",
+ "mic-dsp",
+ "mic-link",
+ "mic-net",
+ "mic-win",
+ "rtrb",
 ]
 
 [[package]]

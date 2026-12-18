@@ -2,8 +2,6 @@
 //! any interface. `connect` talks to the phone over the encrypted, paired link;
 //! `send` and `receive` are unencrypted local tests of the PC audio path.
 
-mod keys;
-
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -17,6 +15,7 @@ use mic_core::playout::{DelayPreset, Playout, Stats};
 use mic_dsp::{Controls, Gate, Meter, Preset, Processed, Settings as Effects, Steady};
 use mic_link::MAX_DATAGRAM;
 use mic_net::{Hello, PhoneState, Settings, Status, TIMEOUT_US};
+use mic_pc::store as keys;
 use mic_win::{DeviceInfo, Error, Stream};
 
 type Result<T> = std::result::Result<T, Error>;

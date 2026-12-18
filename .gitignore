@@ -17,3 +17,4 @@ mic-home/
 # Private assistant notes, never published
 CLAUDE.md
 .claude/
+.superpowers/

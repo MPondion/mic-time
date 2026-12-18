@@ -11,6 +11,7 @@ mic-dsp = { path = "../mic-dsp" }
 mic-net = { path = "../mic-net" }
 mic-link = { path = "../mic-link" }
 mic-win = { path = "../mic-win" }
+mic-pc = { path = "../mic-pc" }
 # Lock-free queue from the network thread to the audio thread (MIT/Apache).
 rtrb = "0.3"
 
