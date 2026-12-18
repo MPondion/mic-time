@@ -13,11 +13,11 @@ use mic_codec::{Encoder, Quality};
 use mic_core::packet::{AudioPacket, FrameLen, MAX_AUDIO, MAX_PACKET};
 use mic_core::playout::DelayPreset;
 use mic_dsp::{Controls, Settings as Effects};
-use mic_link::MAX_DATAGRAM;
-use mic_net::{Hello, PhoneState, Settings, TIMEOUT_US};
+use mic_net::Settings;
 use mic_pc::discover::{self, Choice};
 use mic_pc::effects;
-use mic_pc::receiver::{Link, Output, Receiver, ReceiverConfig, Speakers, micros};
+use mic_pc::pc::{Config, Pc, State, Target};
+use mic_pc::receiver::{Output, Receiver, ReceiverConfig, Speakers, Started, micros};
 use mic_pc::store as keys;
 use mic_win::{DeviceInfo, Error};
 
@@ -306,7 +306,11 @@ fn typed() -> &'static Mutex<mpsc::Receiver<String>> {
 
 /// Reads effect changes typed into the console while audio plays.
 /// `remember` saves every change, so the next connect starts the same way.
-fn type_to_adjust(mut controls: Controls, mut effects: Effects, remember: bool) -> Arc<Asked> {
+fn type_to_adjust(
+    mut apply: impl FnMut(Effects) -> bool + Send + 'static,
+    mut effects: Effects,
+    remember: bool,
+) -> Arc<Asked> {
     let asked = Arc::new(Asked::default());
     let shared = asked.clone();
     println!("Effects: {}", effects::describe(&effects));
@@ -348,7 +352,7 @@ fn type_to_adjust(mut controls: Controls, mut effects: Effects, remember: bool) 
                 effects::set(&mut next, name, value)
             };
             match changed {
-                Ok(()) if controls.set(next) => {
+                Ok(()) if apply(next) => {
                     effects = next;
                     println!("Effects: {}", effects::describe(&effects));
                     if remember && let Err(e) = keys::save_effects(&effects::to_words(&effects)) {
@@ -539,25 +543,11 @@ fn start_receiver(
     o: &Options,
     socket: UdpSocket,
     clock: Instant,
-    link: Option<Arc<Link>>,
     effects: Effects,
 ) -> Result<(Receiver, Controls)> {
     let (receiver, controls, started) =
-        Receiver::start(receiver_config(o, effects)?, socket, clock, link)?;
-    match &started.echo_from {
-        Some(name) => println!("Echo cancellation listens to {name}"),
-        None => println!("Echo cancellation has no speakers to listen to"),
-    }
-    println!(
-        "Playing into {} with {:.1} ms buffers{}",
-        started.output_name,
-        started.period_ms,
-        if started.low_latency {
-            " (small-buffer mode)"
-        } else {
-            ""
-        }
-    );
+        Receiver::start(receiver_config(o, effects)?, socket, clock, None)?;
+    say_started(&started);
     Ok((receiver, controls))
 }
 
@@ -568,10 +558,10 @@ fn receive(o: &Options) -> Result<()> {
         o,
         UdpSocket::bind(o.get("bind").unwrap_or("127.0.0.1:47800"))?,
         clock,
-        None,
         effects,
     )?;
-    let asked = type_to_adjust(controls, effects, false);
+    let mut controls = controls;
+    let asked = type_to_adjust(move |e| controls.set(e), effects, false);
     println!("Listening on {}. Not encrypted.", receiver.address());
     let seconds = o.number("seconds", f64::MAX)?;
     watch(&receiver, clock, seconds, Some(&asked))
@@ -688,52 +678,38 @@ fn wait_for_answer(lines: &mpsc::Receiver<String>, within: Duration) -> Option<b
     }
 }
 
-fn dial(
-    to: SocketAddr,
-    me: &mic_link::Identity,
-    name: &str,
-    may_pair: bool,
-) -> mic_link::Result<mic_link::Connected> {
-    let phones = keys::phones().unwrap_or_default();
-    let c = mic_link::dial(
-        to,
-        me,
-        name,
-        |k| phones.iter().any(|p| &p.key == k),
-        |code, phone| {
-            if !may_pair {
-                return false;
-            }
-            println!(
-                "Pairing with {phone}. Check that the phone shows {}.",
-                mic_link::show_code(code)
-            );
-            println!(
-                "Does it match? Type yes or no and press Enter, then answer on the phone too."
-            );
-            match wait_for_answer(&typed().lock().unwrap(), mic_link::ANSWER_WITHIN) {
-                Some(true) => {
-                    println!("Now tap It matches on the phone.");
-                    true
-                }
-                Some(false) => false,
-                None => {
-                    println!(
-                        "No answer within a minute, so pairing stopped. Run connect again to retry."
-                    );
-                    false
-                }
-            }
-        },
-    )?;
-    if c.newly_paired {
-        if let Err(e) = keys::save(c.session.peer_key, &c.session.peer.name) {
-            println!("Paired, but could not save the phone ({e}): pairing will be needed again.");
+/// Says what the receiver opened, as the tool always has.
+fn say_started(started: &Started) {
+    match &started.echo_from {
+        Some(name) => println!("Echo cancellation listens to {name}"),
+        None => println!("Echo cancellation has no speakers to listen to"),
+    }
+    println!(
+        "Playing into {} with {:.1} ms buffers{}",
+        started.output_name,
+        started.period_ms,
+        if started.low_latency {
+            " (small-buffer mode)"
         } else {
-            println!("Paired. Next time no code is needed.");
+            ""
+        }
+    );
+}
+
+/// Asks the person to compare the pairing code, and passes on the answer.
+fn ask_about_code(pc: &Pc, phone: &str, code: &str) -> bool {
+    println!("Pairing with {phone}. Check that the phone shows {code}.");
+    println!("Does it match? Type yes or no and press Enter, then answer on the phone too.");
+    let answer = wait_for_answer(&typed().lock().unwrap(), mic_link::ANSWER_WITHIN);
+    match answer {
+        Some(true) => println!("Now tap It matches on the phone."),
+        Some(false) => {}
+        None => {
+            println!("No answer within a minute, so pairing stopped. Run connect again to retry.")
         }
     }
-    Ok(c)
+    pc.answer_pairing(answer == Some(true));
+    answer == Some(true)
 }
 
 fn connect(o: &Options) -> Result<()> {
@@ -741,136 +717,110 @@ fn connect(o: &Options) -> Result<()> {
         Some(a) => a.parse()?,
         None => choose_phone()?,
     };
-    let to = SocketAddr::new(phone, mic_link::PORT);
-    let settings = o.settings()?;
     let seconds = o.number("seconds", f64::MAX)?;
-    let me = keys::identity()?;
-    let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into());
-    println!("Calling {phone}...");
-    let first = dial(to, &me, &name, true).map_err(|e| match e {
-        mic_link::Error::Io(_) => {
-            format!("cannot reach {phone}: is the phone app started, and on the same Wi-Fi?")
-        }
-        e => e.to_string(),
-    })?;
-    let clock = Instant::now();
-    // Connected sockets only accept packets from the phone.
-    let socket = UdpSocket::bind("0.0.0.0:0")?;
-    socket.connect(to)?;
-    let hello = socket.try_clone()?;
-    let link = Link::new();
-    println!("Connected to {}, encrypted.", first.session.peer.name);
-    *link.session.lock().unwrap() = Some(first.session);
-    // Closing this tells the phone we left.
-    let mut tcp = Some(first.tcp);
     let saved = keys::effects()?.map_or_else(Effects::default, |t| effects::from_words(&t));
     let effects = o.effects(saved)?;
     if effects != saved {
         keys::save_effects(&effects::to_words(&effects))?;
     }
-    let (receiver, controls) = start_receiver(o, socket, clock, Some(link.clone()), effects)?;
-    let asked = type_to_adjust(controls, effects, true);
+    let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into());
+    let mut cfg = Config::new(
+        name,
+        Target::at(phone),
+        receiver_config(o, effects)?,
+        o.settings()?,
+    );
+    // The prompt here gives up first, so its message is the one shown.
+    cfg.answer_within = mic_link::ANSWER_WITHIN + Duration::from_secs(5);
+    println!("Calling {phone}...");
+    let pc = Arc::new(Pc::start(cfg)?);
     // A steady log makes typing hard, so it is only on when asked for.
     let log = o.get("log").is_some();
 
-    let mut said = String::new();
+    let mut asked: Option<Arc<Asked>> = None;
+    let mut connected: Option<Instant> = None;
+    let mut paired = false;
+    let mut asked_code: Option<String> = None;
+    let mut reconnects = 0;
+    let mut said = "";
     let mut next_report = 10;
-    let mut contact = micros(clock);
-    let mut retry_at = 0;
-    let mut tries = 0u32;
-    for second in 0u64.. {
-        if second as f64 >= seconds {
-            break;
-        }
+    let start = Instant::now();
+    while start.elapsed().as_secs_f64() < seconds {
+        if asked
+            .as_ref()
+            .is_some_and(|a| a.quit.load(Ordering::Relaxed))
         {
-            let mut wire = [0; MAX_DATAGRAM];
-            let mut session = link.session.lock().unwrap();
-            if let Some(s) = session.as_mut() {
-                let h = Hello {
-                    settings,
-                    stamp: micros(clock) as u32,
-                };
-                if let Ok(n) = s.seal(&h.write(), &mut wire) {
-                    let _ = hello.send(&wire[..n]);
-                }
+            return Ok(());
+        }
+        let s = pc.snapshot();
+        match &s.state {
+            State::Failed(why) => return Err(why.clone().into()),
+            // The state reads Pairing for a moment after the answer.
+            State::Pairing { phone, code } if asked_code.as_ref() != Some(code) => {
+                paired = ask_about_code(&pc, phone, code);
+                asked_code = Some(code.clone());
+                continue;
+            }
+            _ => {}
+        }
+        if connected.is_none()
+            && let Some(phone) = &s.phone
+        {
+            connected = Some(Instant::now());
+            if paired {
+                println!("Paired. Next time no code is needed.");
+            }
+            println!("Connected to {phone}, encrypted.");
+            if let Some(started) = pc.started() {
+                say_started(&started);
+            }
+            let to = pc.clone();
+            asked = Some(type_to_adjust(
+                move |e| {
+                    to.set_effects(e);
+                    true
+                },
+                effects,
+                true,
+            ));
+        }
+        const LOST: &str = "Lost the phone, calling again...";
+        // A drop can be over between two looks: the count still shows it.
+        if s.reconnects > reconnects {
+            reconnects = s.reconnects;
+            if said != LOST {
+                println!("{LOST}");
+                said = LOST;
             }
         }
-        while clock.elapsed() < Duration::from_secs(second + 1) {
-            std::thread::sleep(Duration::from_millis(50));
-            if asked.quit.load(Ordering::Relaxed) {
-                return Ok(());
+        let now = match s.state {
+            State::Lost => LOST,
+            State::Calling(_) if connected.is_some_and(|c| c.elapsed().as_secs() >= 1) => {
+                "No answer. Is the phone app started, and on the same Wi-Fi?"
             }
-        }
-        if let Some(why) = receiver.failure() {
-            return Err(format!("output stopped: {why}").into());
-        }
-        let now_us = micros(clock);
-        let last = *link.last.lock().unwrap();
-        let fresh = last.filter(|(_, at, _)| now_us - at < TIMEOUT_US);
-        if let Some((_, at, _)) = fresh {
-            contact = contact.max(at);
-        }
-        // Lost: wait out the timeout, then call again, more slowly each time.
-        if fresh.is_none() && now_us - contact > TIMEOUT_US && now_us >= retry_at {
-            *link.session.lock().unwrap() = None;
-            tcp = None;
-            match dial(to, &me, &name, false) {
-                Ok(c) => {
-                    *link.session.lock().unwrap() = Some(c.session);
-                    tcp = Some(c.tcp);
-                    contact = micros(clock);
-                    tries = 0;
-                }
-                Err(mic_link::Error::Refused(
-                    mic_link::Refusal::NotPaired | mic_link::Refusal::PairingRejected,
-                )) => {
-                    return Err("the phone no longer recognises this PC (it was reset, or forgot this PC). Run connect again to pair".into());
-                }
-                Err(_) => {
-                    let wait = [500_000, 1_000_000, 2_000_000];
-                    retry_at =
-                        micros(clock) + wait.get(tries as usize).copied().unwrap_or(5_000_000);
-                    tries += 1;
-                }
-            }
-        }
-        let now = match fresh.map(|(s, _, _)| s) {
-            None if tcp.is_none() => "Lost the phone, calling again...",
-            None => "No answer. Is the phone app started, and on the same Wi-Fi?",
-            Some(s) => match s.state {
-                PhoneState::MicFailed => "The phone could not open its microphone",
-                PhoneState::Live if s.muted => "Connected, muted",
-                PhoneState::Live => "Live",
-            },
+            State::MicFailed => "The phone could not open its microphone",
+            State::PhoneMuted => "Connected, muted",
+            State::Live => "Live",
+            _ => said,
         };
         if now != said {
             println!("{now}");
-            said = now.into();
+            said = now;
         }
-        let timed = log && clock.elapsed().as_secs() >= next_report;
-        if timed || asked.status.swap(false, Ordering::Relaxed) {
-            if timed {
-                next_report += if next_report < 60 { 10 } else { 60 };
-            }
-            if fresh.is_none() {
-                println!("Not connected, so nothing to measure");
-            }
-            if let Some((s, _, trip)) = fresh {
-                println!("{}", receiver.report(clock.elapsed().as_secs()));
-                let p = receiver.stats().wait_us as f64;
-                // 2.5 ms is the codec. The PC's own output and cable come on top.
-                let frame = settings.frame.micros() as f64;
-                let total = f64::from(s.mic_delay_us) + frame + 2_500.0 + trip as f64 / 2.0 + p;
-                println!(
-                    "       phone mic {:.1} ms  network round trip {:.1} ms  estimated voice-to-PC {:.0} ms",
-                    f64::from(s.mic_delay_us) / 1e3,
-                    trip as f64 / 1e3,
-                    total / 1e3,
-                );
+        if let (Some(since), Some(a)) = (connected, &asked) {
+            let timed = log && since.elapsed().as_secs() >= next_report;
+            if timed || a.status.swap(false, Ordering::Relaxed) {
+                if timed {
+                    next_report += if next_report < 60 { 10 } else { 60 };
+                }
+                match pc.report() {
+                    Some(r) => println!("{r}"),
+                    None => println!("Not connected, so nothing to measure"),
+                }
             }
         }
+        std::thread::sleep(Duration::from_millis(50));
     }
-    drop(tcp);
     Ok(())
 }
 
@@ -1003,7 +953,7 @@ fn selftest(o: &Options) -> Result<()> {
         ceiling_db: 0.0,
         ..Effects::default()
     };
-    let (receiver, _) = start_receiver(o, UdpSocket::bind("127.0.0.1:0")?, clock, None, plain)?;
+    let (receiver, _) = start_receiver(o, UdpSocket::bind("127.0.0.1:0")?, clock, plain)?;
     let to = receiver.address();
     let stop = AtomicBool::new(false);
     std::thread::scope(|s| -> Result<()> {

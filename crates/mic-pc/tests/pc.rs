@@ -182,6 +182,10 @@ fn a_paired_phone_goes_live() {
         s.state == State::Live && s.stats.received > 0
     });
     assert_eq!(s.phone.as_deref(), Some("Test phone"));
+    assert_eq!(s.reconnects, 0);
+    let started = pc.started().expect("the receiver says what it opened");
+    assert_eq!(started.output_name, "no output");
+    assert_eq!(started.echo_from, None);
     let s = wait_for(&pc, Duration::from_secs(2), &mut seen, |s| {
         s.trip_us.is_some()
     });
@@ -278,6 +282,7 @@ fn a_restarted_phone_is_called_again_without_pairing() {
         !seen.iter().any(|s| matches!(s, State::Pairing { .. })),
         "{seen:?}"
     );
+    assert_eq!(pc.snapshot().reconnects, 1);
     pc.stop();
     phone.stop();
 }

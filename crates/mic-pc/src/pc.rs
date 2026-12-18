@@ -3,7 +3,7 @@
 //! reads `snapshot()` and calls methods; it never touches audio.
 
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -14,7 +14,7 @@ use mic_link::{Identity, MAX_DATAGRAM, Refusal};
 use mic_net::{Hello, PhoneState, Settings, TIMEOUT_US};
 
 use crate::discover::{self, Choice, Nearby};
-use crate::receiver::{Link, Receiver, ReceiverConfig, micros};
+use crate::receiver::{Link, Receiver, ReceiverConfig, Started, micros};
 use crate::{Result, store};
 
 /// Which phone to call.
@@ -101,6 +101,9 @@ pub struct Snapshot {
     pub phone_mic_us: Option<u32>,
     /// Estimated delay from the phone's microphone to this PC's output.
     pub delay_estimate_us: Option<i64>,
+    /// Times the phone was called back after a drop. A drop can be over
+    /// before any snapshot sees `Lost`; this count still shows it.
+    pub reconnects: u32,
 }
 
 struct Inner {
@@ -109,10 +112,12 @@ struct Inner {
     answer: Mutex<Option<bool>>,
     answered: Condvar,
     receiver: Mutex<Option<Receiver>>,
+    started: Mutex<Option<Started>>,
     /// Effect settings wanted, and whether the chain still has to take them.
     effects: Mutex<(mic_dsp::Settings, bool)>,
     controls: Mutex<Option<Controls>>,
     muted: AtomicBool,
+    reconnects: AtomicU32,
     link: Arc<Link>,
     clock: Instant,
     frame_us: i64,
@@ -169,9 +174,11 @@ impl Pc {
             answer: Mutex::new(None),
             answered: Condvar::new(),
             receiver: Mutex::new(None),
+            started: Mutex::new(None),
             effects: Mutex::new((cfg.receiver.effects, false)),
             controls: Mutex::new(None),
             muted: AtomicBool::new(false),
+            reconnects: AtomicU32::new(0),
             link: Link::new(),
             clock: Instant::now(),
             frame_us: cfg.settings.frame.micros(),
@@ -203,7 +210,13 @@ impl Pc {
             trip_us: fresh.map(|f| f.2),
             phone_mic_us: fresh.map(|f| f.0.mic_delay_us),
             delay_estimate_us: delay,
+            reconnects: self.inner.reconnects.load(Ordering::Relaxed),
         }
+    }
+
+    /// What the receiver opened, once the phone first answered.
+    pub fn started(&self) -> Option<Started> {
+        self.inner.started.lock().unwrap().clone()
     }
 
     /// The person's verdict on the pairing code shown.
@@ -386,6 +399,9 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
                     contact = micros(clock);
                     tries = 0;
                     next_hello = 0;
+                    if connected_once {
+                        inner.reconnects.fetch_add(1, Ordering::Relaxed);
+                    }
                     connected_once = true;
                     continue;
                 }
@@ -490,11 +506,12 @@ fn start_receiver(
     // still open with the current session.
     let socket = UdpSocket::bind(local)?;
     let hello = socket.try_clone()?;
-    let (receiver, controls, _started) =
+    let (receiver, controls, started) =
         Receiver::start(cfg, socket, clock, Some(inner.link.clone()))?;
     receiver.set_muted(inner.muted.load(Ordering::Relaxed));
     *inner.receiver.lock().unwrap() = Some(receiver);
     *inner.controls.lock().unwrap() = Some(controls);
+    *inner.started.lock().unwrap() = Some(started);
     Ok(hello)
 }
 

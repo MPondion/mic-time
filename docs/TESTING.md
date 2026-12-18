@@ -15,6 +15,7 @@ Run `cargo test --workspace`. The network tests simulate the phone, the network 
 | Effects (`mic-dsp`) | High-pass, every EQ band, noise suppression strength and its exact delay, gate, limiter, automatic level, live changes, damaged input. Echo removal (also with speaker sound in bursts and 400 ms late), steady hiss, background learning, ignoring silence, automatic level ignoring a fan switching on. The whole chain takes about 0.15 ms per 10 ms frame |
 | Presets and saved settings | Each preset is named, in range and different where intended; saved settings read back exactly, a damaged file falls back line by line; checked the round-trip test fails when one value is saved wrong. Live with the fake phone: preset and change kept for the next connect |
 | Opus and uncompressed | Round trip at every quality and frame length, damaged data, concealment |
+| PC engine (`mic-pc`) | Key store (garbled lines skipped, chosen output remembered), effect words, the receiver without a sound card (counts packets, mute is silent, real speakers refused), which phone to call (a paired one among strangers, several named not picked, public addresses never called). The supervisor against the real phone engine in-process: a paired phone goes live, pairing waits for an answer and saves the phone, an unanswered pairing gives up, a restarted phone is called again without pairing, a phone that forgot this PC stops with the reason (even when its pairing is open), a phone that moved is found again. Checked that the last two fail when reconnects may pair or the search is skipped |
 
 ## Measured on Liam's laptop, 2026-12-17
 
@@ -91,9 +92,25 @@ Android 17, app targeting API 37, on the home Wi-Fi. `mic-cli connect` with no a
 
 After the fixed app was installed over the old one, the phone still listed MY-PC, and `connect` reconnected with no code, encrypted, keeping the effect changes made during the call.
 
+## PC engine moved into `mic-pc`, 2026-12-18
+
+`mic-cli` now runs on the shared library the desktop app will use. Checked live with the fake phone: pairing, a phone restart (prints the drop, then Live), a phone that forgot this PC, and an unreachable phone, all with the same wording as before. On the Galaxy A54 both the old and the new build found the phone without an address, connected without a code and went Live. The A54 run of the new build was cut short, so CPU was compared with the fake phone instead, each build twice for 170 s:
+
+| Build | CPU, % of one core | Memory |
+|---|---|---|
+| Before (`main`) | 1.87, 1.98 | 16.9 MB |
+| After | 2.05, 2.07 | 16.9 MB |
+
+The budget is the old figure plus 0.5% of one core, and under 60 MB: within it. The old build on the A54 used 1.8% and 17 MB.
+
+### Phone over budget (found, not fixed)
+
+The phone app, unchanged by this work, measured on the A54 while streaming: about 33% of one core with the screen on and 40% with it off (budgets 10% and 5%), 6 to 30% janky frames (budget under 1%), memory 90 to 103 MB (budget 150 MB). This is for the phone restyle to fix; why screen off costs more is not known yet.
+
 ## Not tested yet
 
-- Reconnecting after the phone itself restarts (only an app update was tested)
+- Reconnecting after the phone itself restarts (only an app update, and the fake phone restarting, were tested)
+- The output device disappearing mid-call (should stop with "output stopped"; needs a device unplugged)
 - The Android 17 local-network permission prompt, and what happens when it is refused
 
 - Echo cancellation, steady-noise removal and background learning over a long call, and in a call where the other person reports what they hear

@@ -179,12 +179,13 @@ The driver is developed and crash-tested on a separate test PC or virtual machin
 | `mic-net` | Messages inside sealed datagrams: hello with settings, phone status | `mic-core`, `mic-codec` |
 | `mic-win` | WASAPI output and loopback, device list, DPAPI, phone discovery | `wasapi`, `windows` |
 | `mic-android` | AAudio capture, engine, pairing doorman, UniFFI surface | `mic-core`, `mic-codec`, `mic-net`, `mic-link` |
-| `mic-cli` | Test sender, receiver, latency measurement | All except `mic-android` |
-| `apps/desktop` | Tauri and React | `mic-win`, `mic-net`, `mic-dsp` |
+| `mic-pc` | The PC engine: key store, effect settings, receiver, finding phones, and the supervisor that connects, pairs and reconnects | All except `mic-android` (a test-only dependency) |
+| `mic-cli` | Terminal front end on `mic-pc`; test sender, self-test, latency measurement | `mic-pc` and the crates under it |
+| `apps/desktop` | Tauri and React | `mic-pc` |
 | `apps/android` | Compose UI and foreground service | `mic-android` |
 | `driver` | Our virtual mic | Nothing above |
 
-Only `mic-win` and `mic-android` contain platform code, which keeps iOS possible.
+Only `mic-win`, `mic-pc` (through `mic-win`) and `mic-android` contain platform code, which keeps iOS possible.
 
 ## 10. Testing and targets
 
