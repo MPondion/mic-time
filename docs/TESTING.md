@@ -85,4 +85,4 @@ A test announces a device from this PC through Windows and finds it with the sam
 - Screen off, Wi-Fi dropouts, encryption (not written), sleep and wake, unplugging devices
 - Windows 10, VoiceMeeter
 - Discord and WhatsApp
-- A clean one-hour run. The first was stopped after 28 minutes because another test played into the same cable. Until then nothing was lost and the delay always came back to about 18 ms, rising to about 40 ms while big builds ran. The output ran dry 21 times, probably from those builds. Repeat on an idle PC
+- A clean one-hour run on an idle PC. The second attempt (2026-12-17) ran the full hour through VB-CABLE with a steady tone: 360,000 packets, none lost, late or skipped, and the delay always came back to 10 ms. But the output ran dry 5 times and the tone had 10 clicks, at times when I was building the app and the phone app on the same PC. The peak level was also 1.13 against 0.5 sent, so something else may have played into the cable. Repeat with nothing else running
