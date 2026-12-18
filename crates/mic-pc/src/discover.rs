@@ -11,6 +11,8 @@ pub struct Nearby {
     /// The name it announces, like "Galaxy A54".
     pub name: String,
     pub addr: IpAddr,
+    /// Where it answers, TCP and UDP alike.
+    pub port: u16,
     /// Its key's short fingerprint, or "?" if it sent none.
     pub fingerprint: String,
     /// Already paired with this PC.
@@ -44,6 +46,7 @@ pub fn search(wait: Duration) -> Result<Vec<Nearby>> {
                 paired: paired.contains(&fingerprint),
                 name: f.name.clone(),
                 addr: f.addr,
+                port: f.port,
                 fingerprint,
             }
         })

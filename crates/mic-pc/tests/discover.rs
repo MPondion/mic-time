@@ -6,6 +6,7 @@ fn phone(name: &str, addr: &str, paired: bool) -> Nearby {
     Nearby {
         name: name.into(),
         addr: addr.parse::<IpAddr>().unwrap(),
+        port: mic_link::PORT,
         fingerprint: format!("{name}-id"),
         paired,
     }

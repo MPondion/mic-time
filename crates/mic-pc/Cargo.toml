@@ -17,3 +17,7 @@ rtrb = "0.3"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# The real phone engine, run in-process as a fake phone.
+mic-android = { path = "../mic-android" }

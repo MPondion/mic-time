@@ -854,6 +854,7 @@ dependencies = [
 name = "mic-pc"
 version = "0.1.0"
 dependencies = [
+ "mic-android",
  "mic-codec",
  "mic-core",
  "mic-dsp",

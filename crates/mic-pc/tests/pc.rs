@@ -1,0 +1,381 @@
+//! The supervisor against the real phone engine, run in this process with a
+//! fake microphone, over real TCP and UDP on 127.0.0.1.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use mic_android::engine::{Door, Microphone, Saved, Shared, Sink, run, serve};
+use mic_codec::Quality;
+use mic_core::packet::FrameLen;
+use mic_core::playout::DelayPreset;
+use mic_link::Identity;
+use mic_pc::discover::Nearby;
+use mic_pc::pc::{Config, Pc, Snapshot, State, Target};
+use mic_pc::receiver::{Output, ReceiverConfig, Speakers};
+use mic_pc::{Result, store};
+
+/// The key store is one folder per process, so tests take turns.
+fn setup() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    static HOME: OnceLock<()> = OnceLock::new();
+    let turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    HOME.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("mic-pc-supervisor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // SAFETY: set once, while every other test waits on SERIAL.
+        unsafe { std::env::set_var("MIC_HOME", &dir) };
+    });
+    turn
+}
+
+/// A steady tone, delivered every few milliseconds.
+#[derive(Clone, Default)]
+struct FakeMic;
+
+struct OpenMic(Arc<AtomicBool>, Option<JoinHandle<()>>);
+
+impl Drop for OpenMic {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+        self.1.take().unwrap().join().unwrap();
+    }
+}
+
+impl Microphone for FakeMic {
+    type Open = OpenMic;
+
+    fn open(&self, mut sink: Sink) -> std::result::Result<(OpenMic, String), String> {
+        let open = Arc::new(AtomicBool::new(true));
+        let is_open = open.clone();
+        let thread = std::thread::spawn(move || {
+            let (start, mut n) = (Instant::now(), 0usize);
+            while is_open.load(Ordering::SeqCst) {
+                let due = (start.elapsed().as_secs_f64() * 48_000.0) as usize;
+                let audio: Vec<f32> = (n..due)
+                    .map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5)
+                    .collect();
+                n = due;
+                sink.push(&audio);
+                std::thread::sleep(Duration::from_millis(3));
+            }
+        });
+        Ok((OpenMic(open, Some(thread)), "fake".into()))
+    }
+}
+
+/// The phone engine on one port number for TCP and UDP, as the app uses.
+struct Phone {
+    id: [u8; 64],
+    shared: Arc<Shared>,
+    door: Arc<Door>,
+    threads: Vec<JoinHandle<()>>,
+    port: u16,
+}
+
+impl Phone {
+    fn start(id: &Identity, knows_pc: bool, port: u16) -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let socket = UdpSocket::bind(("127.0.0.1", port)).unwrap();
+        let known = if knows_pc {
+            vec![Saved {
+                key: store::identity().unwrap().public,
+                name: "Test PC".into(),
+            }]
+        } else {
+            vec![]
+        };
+        let bytes = id.to_bytes();
+        let door = Arc::new(Door::new(Identity::from_bytes(&bytes), "Test phone", known));
+        let shared = Arc::new(Shared::default());
+        let (s, d) = (shared.clone(), door.clone());
+        let engine = std::thread::spawn(move || run(&socket, &FakeMic, &s, &d));
+        let (s, d) = (shared.clone(), door.clone());
+        let doorman = std::thread::spawn(move || serve(listener, d, s));
+        Self {
+            id: bytes,
+            shared,
+            door,
+            threads: vec![engine, doorman],
+            port,
+        }
+    }
+
+    fn public(&self) -> [u8; 32] {
+        Identity::from_bytes(&self.id).public
+    }
+
+    fn at(&self) -> Target {
+        let a = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), self.port);
+        Target::Address { tcp: a, udp: a }
+    }
+
+    fn stop(mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        for t in self.threads.drain(..) {
+            t.join().unwrap();
+        }
+    }
+}
+
+fn config(target: Target) -> Config {
+    Config {
+        name: "Test PC".into(),
+        target,
+        may_pair: true,
+        receiver: ReceiverConfig {
+            output: Output::Null { period_us: 10_000 },
+            speakers: Speakers::Off,
+            small_buffers: true,
+            delay: DelayPreset::Normal,
+            effects: mic_dsp::Preset::Raw.settings(),
+        },
+        settings: mic_net::Settings {
+            quality: Quality::Balanced,
+            frame: FrameLen::Ms10,
+            repeat: false,
+        },
+        answer_within: Duration::from_secs(5),
+        search_every: Duration::from_millis(200),
+        search: mic_pc::discover::search,
+    }
+}
+
+/// Polls until `done`, keeping every state seen. Panics with them on timeout.
+fn wait_for(
+    pc: &Pc,
+    within: Duration,
+    seen: &mut Vec<State>,
+    done: impl Fn(&Snapshot) -> bool,
+) -> Snapshot {
+    let until = Instant::now() + within;
+    loop {
+        let s = pc.snapshot();
+        if seen.last() != Some(&s.state) {
+            seen.push(s.state.clone());
+        }
+        if done(&s) {
+            return s;
+        }
+        assert!(Instant::now() < until, "timed out; states seen: {seen:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn paired_phone(port: u16) -> Phone {
+    let phone = Phone::start(&Identity::generate(), true, port);
+    store::save(phone.public(), "Test phone").unwrap();
+    phone
+}
+
+#[test]
+fn a_paired_phone_goes_live() {
+    let _turn = setup();
+    let phone = paired_phone(0);
+    let pc = Pc::start(config(phone.at())).unwrap();
+    let mut seen = vec![];
+    let s = wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
+        s.state == State::Live && s.stats.received > 0
+    });
+    assert_eq!(s.phone.as_deref(), Some("Test phone"));
+    let s = wait_for(&pc, Duration::from_secs(2), &mut seen, |s| {
+        s.trip_us.is_some()
+    });
+    assert!(s.delay_estimate_us.unwrap() > 0);
+    assert!(pc.report().is_some_and(|r| r.contains("received")));
+    assert!(!seen.iter().any(|s| matches!(s, State::Pairing { .. })));
+    pc.stop();
+    phone.stop();
+}
+
+#[test]
+fn pairing_waits_for_an_answer_and_saves_the_phone() {
+    let _turn = setup();
+    let phone = Phone::start(&Identity::generate(), false, 0);
+    phone.door.open_pairing();
+    let pc = Pc::start(config(phone.at())).unwrap();
+    let mut seen = vec![];
+    let s = wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
+        matches!(s.state, State::Pairing { .. })
+    });
+    let State::Pairing { phone: name, code } = s.state else {
+        unreachable!()
+    };
+    assert_eq!(name, "Test phone");
+    let (shown, asking) = phone.door.pair_view().code.expect("the phone shows a code");
+    assert_eq!(code, mic_link::show_code(shown));
+    assert_eq!(asking, "Test PC");
+    // Still waiting: nothing happens without an answer.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(matches!(pc.snapshot().state, State::Pairing { .. }));
+
+    pc.answer_pairing(true);
+    phone.door.answer(true);
+    wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
+        s.state == State::Live
+    });
+    assert!(
+        store::phones()
+            .unwrap()
+            .iter()
+            .any(|p| p.key == phone.public())
+    );
+    pc.stop();
+    phone.stop();
+}
+
+#[test]
+fn an_unanswered_pairing_expires() {
+    let _turn = setup();
+    let phone = Phone::start(&Identity::generate(), false, 0);
+    phone.door.open_pairing();
+    let mut cfg = config(phone.at());
+    cfg.answer_within = Duration::from_millis(300);
+    let pc = Pc::start(cfg).unwrap();
+    let mut seen = vec![];
+    wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
+        matches!(s.state, State::Pairing { .. })
+    });
+    let s = wait_for(&pc, Duration::from_secs(1), &mut seen, |s| {
+        !matches!(s.state, State::Pairing { .. })
+    });
+    assert!(matches!(s.state, State::Failed(_)), "{:?}", s.state);
+    assert!(
+        !store::phones()
+            .unwrap()
+            .iter()
+            .any(|p| p.key == phone.public())
+    );
+    pc.stop();
+    phone.stop();
+}
+
+#[test]
+fn a_restarted_phone_is_called_again_without_pairing() {
+    let _turn = setup();
+    let phone = paired_phone(0);
+    let (id, port) = (Identity::from_bytes(&phone.id), phone.port);
+    let pc = Pc::start(config(phone.at())).unwrap();
+    let mut seen = vec![];
+    wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
+        s.state == State::Live
+    });
+    phone.stop();
+    wait_for(&pc, Duration::from_secs(6), &mut seen, |s| {
+        s.state == State::Lost
+    });
+
+    let phone = Phone::start(&id, true, port);
+    let before = pc.snapshot().stats.received;
+    wait_for(&pc, Duration::from_secs(10), &mut seen, |s| {
+        s.state == State::Live && s.stats.received > before + 50
+    });
+    assert!(
+        !seen.iter().any(|s| matches!(s, State::Pairing { .. })),
+        "{seen:?}"
+    );
+    pc.stop();
+    phone.stop();
+}
+
+#[test]
+fn a_phone_that_forgot_this_pc_stops_with_the_reason() {
+    let _turn = setup();
+    let phone = paired_phone(0);
+    let pc = Pc::start(config(phone.at())).unwrap();
+    let mut seen = vec![];
+    wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
+        s.state == State::Live
+    });
+    // Forgotten, and open to pairing: a reconnect must still not pair.
+    phone.door.forget(&store::identity().unwrap().public);
+    phone.door.open_pairing();
+    let s = wait_for(&pc, Duration::from_secs(10), &mut seen, |s| {
+        matches!(s.state, State::Failed(_))
+    });
+    let State::Failed(why) = s.state else {
+        unreachable!()
+    };
+    assert!(why.contains("no longer recognises"), "{why}");
+    assert!(
+        !seen.iter().any(|s| matches!(s, State::Pairing { .. })),
+        "{seen:?}"
+    );
+    pc.stop();
+    phone.stop();
+}
+
+static FOUND: Mutex<Vec<Nearby>> = Mutex::new(Vec::new());
+
+fn fake_search(_wait: Duration) -> Result<Vec<Nearby>> {
+    Ok(FOUND.lock().unwrap().clone())
+}
+
+fn announce(phone: &Phone) {
+    *FOUND.lock().unwrap() = vec![Nearby {
+        name: "Test phone".into(),
+        addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port: phone.port,
+        fingerprint: mic_link::fingerprint(&phone.public()),
+        paired: true,
+    }];
+}
+
+#[test]
+fn a_moved_phone_is_followed() {
+    let _turn = setup();
+    let phone = paired_phone(0);
+    let id = Identity::from_bytes(&phone.id);
+    announce(&phone);
+    let mut cfg = config(Target::Find);
+    cfg.search = fake_search;
+    let pc = Pc::start(cfg).unwrap();
+    let mut seen = vec![];
+    wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
+        s.state == State::Live
+    });
+
+    // The phone comes back somewhere else.
+    phone.stop();
+    let moved = Phone::start(&id, true, 0);
+    announce(&moved);
+    let before = pc.snapshot().stats.received;
+    wait_for(&pc, Duration::from_secs(10), &mut seen, |s| {
+        s.state == State::Live && s.stats.received > before + 50
+    });
+    assert!(moved.shared.sent.load(Ordering::Relaxed) > 0);
+    pc.stop();
+    moved.stop();
+}
+
+#[test]
+fn several_paired_phones_are_named_not_picked() {
+    let _turn = setup();
+    let mut two = vec![];
+    for name in ["Galaxy", "Tablet"] {
+        two.push(Nearby {
+            name: name.into(),
+            addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            port: 1,
+            fingerprint: name.into(),
+            paired: true,
+        });
+    }
+    *FOUND.lock().unwrap() = two;
+    let mut cfg = config(Target::Find);
+    cfg.search = fake_search;
+    let pc = Pc::start(cfg).unwrap();
+    let mut seen = vec![];
+    let s = wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
+        matches!(s.state, State::Several(_))
+    });
+    assert_eq!(
+        s.state,
+        State::Several(vec!["Galaxy".into(), "Tablet".into()])
+    );
+    pc.stop();
+}
