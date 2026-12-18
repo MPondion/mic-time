@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 use mic_codec::{Decoder, Encoder, Quality};
 use mic_core::packet::{AudioPacket, FrameLen, MAX_AUDIO, MAX_PACKET};
 use mic_core::playout::{DelayPreset, Playout, Stats};
-use mic_dsp::{Controls, Gate, Meter, Preset, Processed, Settings as Effects, Steady};
+use mic_dsp::{Controls, Meter, Processed, Settings as Effects};
 use mic_link::MAX_DATAGRAM;
 use mic_net::{Hello, PhoneState, Settings, Status, TIMEOUT_US};
+use mic_pc::effects;
 use mic_pc::store as keys;
 use mic_win::{DeviceInfo, Error, Stream};
 
@@ -200,12 +201,12 @@ impl Options {
     /// Effect settings from the command line, on top of `base`.
     fn effects(&self, base: Effects) -> Result<Effects> {
         let mut e = match self.get("sound") {
-            Some(name) => preset(name)?,
+            Some(name) => effects::preset(name)?,
             None => base,
         };
-        for name in EFFECTS {
+        for name in effects::NAMES {
             if let Some(v) = self.get(name) {
-                set_effect(&mut e, name, v)?;
+                effects::set(&mut e, name, v)?;
             }
         }
         Ok(e)
@@ -277,157 +278,6 @@ fn pick(list: Vec<DeviceInfo>, name: &str) -> Result<DeviceInfo> {
 
 // ---------------------------------------------------------------- effects
 
-const EFFECTS: [&str; 10] = [
-    "echo",
-    "steady",
-    "noise",
-    "gate",
-    "gain",
-    "auto",
-    "eq",
-    "high-pass",
-    "ceiling",
-    "bypass",
-];
-
-fn preset(name: &str) -> Result<Effects> {
-    Preset::from_name(name)
-        .map(Preset::settings)
-        .ok_or_else(|| "sound takes calls, gaming, recording or raw".into())
-}
-
-/// The settings as the same words a person would type, one per line.
-fn effect_words(e: &Effects) -> String {
-    let on = |b: bool| if b { "on" } else { "off" };
-    let steady = match e.steady {
-        Steady::Off => "off",
-        Steady::Low => "low",
-        Steady::Moderate => "medium",
-        Steady::High => "high",
-        Steady::VeryHigh => "max",
-    };
-    let eq: Vec<String> = e.eq_db.iter().map(|b| b.to_string()).collect();
-    [
-        format!("echo {}", on(e.echo)),
-        format!("steady {steady}"),
-        format!("noise {}", e.noise * 100.0),
-        format!(
-            "gate {}",
-            e.gate.map_or("off".into(), |g| g.threshold_db.to_string())
-        ),
-        format!("gain {}", e.gain_db),
-        format!("auto {}", on(e.auto_level)),
-        format!("eq {}", eq.join(",")),
-        format!(
-            "high-pass {}",
-            e.high_pass_hz.map_or("off".into(), |f| f.to_string())
-        ),
-        format!("ceiling {}", e.ceiling_db),
-        format!("bypass {}", on(e.bypass)),
-    ]
-    .iter()
-    .map(|l| l.clone() + "\n")
-    .collect()
-}
-
-/// Reads saved words back. Lines that no longer make sense are skipped, so an
-/// old or hand-edited file never stops the microphone from starting.
-fn effects_from_words(text: &str) -> Effects {
-    let mut e = Effects::default();
-    for line in text.lines() {
-        if let Some((name, value)) = line.trim().split_once(' ') {
-            let mut next = e;
-            if set_effect(&mut next, name, value.trim()).is_ok() {
-                e = next;
-            }
-        }
-    }
-    e
-}
-
-/// Changes one effect setting from words like `gate -45`.
-fn set_effect(e: &mut Effects, name: &str, value: &str) -> Result<()> {
-    let number = |v: &str| -> Result<f32> {
-        v.parse::<f32>()
-            .ok()
-            .filter(|n| n.is_finite())
-            .ok_or_else(|| format!("'{v}' is not a number").into())
-    };
-    let switch = |v: &str| -> Result<bool> {
-        match v {
-            "on" => Ok(true),
-            "off" => Ok(false),
-            _ => Err(format!("{name} takes on or off").into()),
-        }
-    };
-    match name {
-        "echo" => e.echo = switch(value)?,
-        "steady" => {
-            e.steady = match value {
-                "off" => Steady::Off,
-                "low" => Steady::Low,
-                "medium" => Steady::Moderate,
-                "high" => Steady::High,
-                "max" => Steady::VeryHigh,
-                _ => return Err("steady takes off, low, medium, high or max".into()),
-            }
-        }
-        "noise" => e.noise = number(value)? / 100.0,
-        "gate" if value == "off" => e.gate = None,
-        "gate" => {
-            e.gate = Some(Gate {
-                threshold_db: number(value)?,
-                ..e.gate.unwrap_or(Gate {
-                    threshold_db: -45.0,
-                    release_ms: 200.0,
-                    range_db: 30.0,
-                })
-            });
-        }
-        "gain" => e.gain_db = number(value)?,
-        "auto" => e.auto_level = switch(value)?,
-        "eq" => {
-            let bands: Vec<f32> = value.split(',').map(number).collect::<Result<_>>()?;
-            e.eq_db = bands
-                .try_into()
-                .map_err(|_| "eq takes five numbers, like 0,2,0,3,1")?;
-        }
-        "high-pass" if value == "off" => e.high_pass_hz = None,
-        "high-pass" => e.high_pass_hz = Some(number(value)?),
-        "ceiling" => e.ceiling_db = number(value)?,
-        "bypass" => e.bypass = switch(value)?,
-        _ => return Err(format!("unknown effect '{name}'").into()),
-    }
-    *e = e.clamped();
-    Ok(())
-}
-
-fn describe(e: &Effects) -> String {
-    if e.bypass {
-        return format!("effects bypassed, ceiling {} dB", e.ceiling_db);
-    }
-    let gate = e
-        .gate
-        .map_or("off".into(), |g| format!("{} dB", g.threshold_db));
-    let high = e.high_pass_hz.map_or("off".into(), |f| format!("{f} Hz"));
-    let steady = match e.steady {
-        Steady::Off => "off",
-        Steady::Low => "low",
-        Steady::Moderate => "medium",
-        Steady::High => "high",
-        Steady::VeryHigh => "max",
-    };
-    format!(
-        "echo {}, steady {steady}, noise {:.0}%, gate {gate}, gain {} dB, auto {}, eq {:?}, high-pass {high}, ceiling {} dB",
-        if e.echo { "on" } else { "off" },
-        e.noise * 100.0,
-        e.gain_db,
-        if e.auto_level { "on" } else { "off" },
-        e.eq_db,
-        e.ceiling_db
-    )
-}
-
 /// Typed requests the main loop answers.
 #[derive(Default)]
 struct Asked {
@@ -457,7 +307,7 @@ fn typed() -> &'static Mutex<mpsc::Receiver<String>> {
 fn type_to_adjust(mut controls: Controls, mut effects: Effects, remember: bool) -> Arc<Asked> {
     let asked = Arc::new(Asked::default());
     let shared = asked.clone();
-    println!("Effects: {}", describe(&effects));
+    println!("Effects: {}", effects::describe(&effects));
     if remember {
         println!("Changes are kept for next time. 'sound calls' goes back to the defaults.");
     }
@@ -491,15 +341,15 @@ fn type_to_adjust(mut controls: Controls, mut effects: Effects, remember: bool) 
             };
             let mut next = effects;
             let changed = if name == "sound" {
-                preset(value).map(|p| next = p)
+                effects::preset(value).map(|p| next = p)
             } else {
-                set_effect(&mut next, name, value)
+                effects::set(&mut next, name, value)
             };
             match changed {
                 Ok(()) if controls.set(next) => {
                     effects = next;
-                    println!("Effects: {}", describe(&effects));
-                    if remember && let Err(e) = keys::save_effects(&effect_words(&effects)) {
+                    println!("Effects: {}", effects::describe(&effects));
+                    if remember && let Err(e) = keys::save_effects(&effects::to_words(&effects)) {
                         println!("Could not keep this for next time: {e}");
                     }
                 }
@@ -1120,10 +970,10 @@ fn connect(o: &Options) -> Result<()> {
     *link.session.lock().unwrap() = Some(first.session);
     // Closing this tells the phone we left.
     let mut tcp = Some(first.tcp);
-    let saved = keys::effects()?.map_or_else(Effects::default, |t| effects_from_words(&t));
+    let saved = keys::effects()?.map_or_else(Effects::default, |t| effects::from_words(&t));
     let effects = o.effects(saved)?;
     if effects != saved {
-        keys::save_effects(&effect_words(&effects))?;
+        keys::save_effects(&effects::to_words(&effects))?;
     }
     let (receiver, controls) = Receiver::start(o, socket, clock, Some(link.clone()), effects)?;
     let asked = type_to_adjust(controls, effects, true);
@@ -1438,47 +1288,6 @@ fn summary(heard: &Heard, spoken: &[i64], signal: Signal) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn saved_settings_come_back_exactly() {
-        let mut odd = Preset::Gaming.settings();
-        for (name, value) in [
-            ("eq", "-3,1.5,0,4,-12"),
-            ("gain", "6.5"),
-            ("high-pass", "off"),
-            ("steady", "max"),
-            ("noise", "35"),
-            ("ceiling", "-3"),
-        ] {
-            set_effect(&mut odd, name, value).unwrap();
-        }
-        for e in [
-            Effects::default(),
-            odd,
-            Preset::Raw.settings(),
-            Preset::Recording.settings(),
-        ] {
-            assert_eq!(effects_from_words(&effect_words(&e)), e);
-        }
-    }
-
-    #[test]
-    fn a_damaged_saved_file_still_starts() {
-        let e = effects_from_words(
-            "noise banana\ngate -40\n\u{0}\u{1}junk\neq 1,2\nsteady loud\nauto off",
-        );
-        let want = Effects {
-            gate: Some(Gate {
-                threshold_db: -40.0,
-                release_ms: 200.0,
-                range_db: 30.0,
-            }),
-            auto_level: false,
-            ..Effects::default()
-        };
-        assert_eq!(e, want);
-        assert_eq!(effects_from_words(""), Effects::default());
-    }
 
     #[test]
     fn the_pairing_prompt_gives_up_when_time_runs_out() {
