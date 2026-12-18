@@ -13,3 +13,7 @@ apps/android/app/build/
 # Never commit keys or test identities
 identity.bin
 mic-home/
+
+# Private assistant notes, never published
+CLAUDE.md
+.claude/
