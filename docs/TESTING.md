@@ -77,13 +77,23 @@ A test announces a device from this PC through Windows and finds it with the sam
 
 Two PCs pairing at the same moment could both have been paired by one "it matches": only timing kept it from happening in tests. Fixed by allowing one pairing at a time. Connections still in their handshake are now capped at 32, so a flood cannot use up the phone's threads; while a flood holds those places, a paired PC may have to wait up to 5 seconds.
 
+## Galaxy A54, secure link, 2026-12-18
+
+Android 17, app targeting API 37, on the home Wi-Fi. `mic-cli connect` with no address found the phone by its announcement and called it. Pairing showed the same code on both sides, and after confirming on both the link came up encrypted and streamed into VB-CABLE. Liam then listened with sound playing on his speakers, with default effects including echo removal: "sounds clean".
+
+### Faults found
+
+- Fixed: the PC accepted only the exact word `yes`, so "it matches" refused the pairing. It now reads yes/no in ordinary words and asks again when unclear (tested).
+- Open: after "It matches" the phone keeps showing the code with no sign it is waiting for the PC.
+- Open: the PC names the phone "Connected Device", and an old error stays on the phone's screen after pairing opens.
+- Open: the PC keeps waiting for an answer after the phone's 60 seconds have run out.
+
 ## Not tested yet
 
-- The secure link on the real phone, including Android Keystore storage and the pairing screen
-- Discovery of the real phone (Android's announcement, and Windows resolving its address)
+- Connecting again without a code on the real phone, and after the phone restarts (Android Keystore storage)
 - The Android 17 local-network permission prompt, and what happens when it is refused
 
-- Echo cancellation, steady-noise removal and background learning with a real voice and real speakers. Liam confirmed on 2026-12-17 that automatic level ended the cutting out, and heard a bad echo from his speakers, which led to echo cancellation
+- Echo cancellation, steady-noise removal and background learning over a long call, and in a call where the other person reports what they hear
 - Echo cancellation when the speaker and phone clocks drift apart for a long time
 
 - Screen off, Wi-Fi dropouts, encryption (not written), sleep and wake, unplugging devices

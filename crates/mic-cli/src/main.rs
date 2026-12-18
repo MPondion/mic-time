@@ -977,6 +977,40 @@ fn list_phones() -> Result<()> {
 
 /// Connects, pairing first if needed. `may_pair` is false on reconnects,
 /// which must never stop to ask a question.
+/// Reads a person's answer to "does the code match?". A no wins over a yes
+/// ("doesn't match"), and anything unclear is asked again rather than guessed.
+fn code_answer(line: &str) -> Option<bool> {
+    let t = line.trim().to_lowercase();
+    let t: String = t
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace() || *c == '\'')
+        .collect();
+    let words: Vec<&str> = t.split_whitespace().collect();
+    let has = |w: &str| words.contains(&w);
+    if [
+        "no",
+        "n",
+        "nope",
+        "not",
+        "doesn't",
+        "doesnt",
+        "different",
+        "wrong",
+    ]
+    .iter()
+    .any(|w| has(w))
+    {
+        return Some(false);
+    }
+    if ["yes", "y", "yeah", "yep", "match", "matches", "same"]
+        .iter()
+        .any(|w| has(w))
+    {
+        return Some(true);
+    }
+    None
+}
+
 fn dial(
     to: SocketAddr,
     me: &mic_link::Identity,
@@ -998,10 +1032,24 @@ fn dial(
                 mic_link::show_code(code)
             );
             println!(
-                "Type yes and Enter if it matches, anything else if not. Then confirm on the phone too."
+                "Does it match? Type yes or no and press Enter, then answer on the phone too."
             );
-            let mut line = String::new();
-            std::io::stdin().read_line(&mut line).is_ok() && line.trim().eq_ignore_ascii_case("yes")
+            loop {
+                let mut line = String::new();
+                match std::io::stdin().read_line(&mut line) {
+                    Ok(0) | Err(_) => return false,
+                    Ok(_) => {}
+                }
+                match code_answer(&line) {
+                    Some(yes) => {
+                        if yes {
+                            println!("Now tap It matches on the phone.");
+                        }
+                        return yes;
+                    }
+                    None => println!("Please type yes or no."),
+                }
+            }
         },
     )?;
     if c.newly_paired {
@@ -1399,5 +1447,34 @@ mod tests {
         };
         assert_eq!(e, want);
         assert_eq!(effects_from_words(""), Effects::default());
+    }
+
+    #[test]
+    fn pairing_answers_are_read_the_way_people_type_them() {
+        for yes in [
+            "yes",
+            "Y",
+            " yes\r\n",
+            "It matches",
+            "matches",
+            "match",
+            "YES!",
+        ] {
+            assert_eq!(code_answer(yes), Some(true), "{yes:?}");
+        }
+        for no in [
+            "no",
+            "N",
+            "it doesn't",
+            "doesn't match",
+            "does not match",
+            "nope",
+            "different",
+        ] {
+            assert_eq!(code_answer(no), Some(false), "{no:?}");
+        }
+        for unsure in ["", "  ", "maybe", "398 295", "what"] {
+            assert_eq!(code_answer(unsure), None, "{unsure:?}");
+        }
     }
 }
