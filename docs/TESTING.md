@@ -77,6 +77,7 @@ A test announces a device from this PC through Windows and finds it with the sam
 
 - The secure link on the real phone, including Android Keystore storage and the pairing screen
 - Discovery of the real phone (Android's announcement, and Windows resolving its address)
+- The Android 17 local-network permission prompt, and what happens when it is refused
 
 - Echo cancellation, steady-noise removal and background learning with a real voice and real speakers. Liam confirmed on 2026-12-17 that automatic level ended the cutting out, and heard a bad echo from his speakers, which led to echo cancellation
 - Echo cancellation when the speaker and phone clocks drift apart for a long time

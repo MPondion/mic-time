@@ -115,7 +115,7 @@ Repeating a frame replaces Opus FEC, which does not work in low-delay mode. It c
 - The clear header (kind, session, counter) is passed to ChaCha20-Poly1305 as additional data, so it is authenticated too. This replaced the earlier plan of repeating the type inside.
 - **Built 2026-12-17 in `mic-link`:** `Noise_XX_25519_ChaChaPoly_BLAKE2s` from `snow` 0.10 (pure Rust resolver only). TCP and UDP both on port 47801. The phone keeps one session; a new connection from the same PC replaces it, another PC gets `Busy`. Datagrams carry the `mic-net` hello, status and audio packet inside. Sealing adds 29 bytes, so the inside is limited to 1,171 bytes.
 - **Discovery, built 2026-12-17:** the phone announces `_micit._tcp` with Android's NsdManager while the app runs, with TXT `id` (its fingerprint) and `v`. The PC searches through Windows' own DNS-SD service (`DnsServiceBrowse`, then `DnsServiceResolve` when no address came with the answer), so the PC tool opens no port and the firewall does not ask. `connect` without `--phone` calls the paired phone it finds, or the only phone found when none is paired. Announced addresses that are not local are refused. Typing the address always still works, for networks that block mDNS.
-- Not built yet: the Android 17 local-network permission (the app targets Android 16 for now).
+- Android 17: the app targets API 37 and asks for `ACCESS_LOCAL_NETWORK` (Nearby devices group) at Start, because accepting the PC's connection, UDP and NsdManager all need it. The system picker alternative does not fit, since the phone is the side being found.
 - The receiver rejects repeated counters using a sliding window of 1,024.
 - Every length and value is range-checked before use.
 

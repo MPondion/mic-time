@@ -34,6 +34,11 @@ import androidx.compose.ui.unit.dp
 /** Bare test screen. The real look is designed and approved later (milestone M5). */
 class MainActivity : ComponentActivity() {
     private var refused by mutableStateOf(false)
+    private var networkRefused by mutableStateOf(false)
+
+    /** Android 17 asks before an app may talk to devices on the Wi-Fi. */
+    private val localNetwork = "android.permission.ACCESS_LOCAL_NETWORK"
+    private val asksLocalNetwork = Build.VERSION.SDK_INT >= 37
 
     private val ask =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -52,16 +57,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startIfAllowed() {
-        val allowed = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        refused = !allowed
-        if (allowed) MicService.start(this)
+        val granted = { p: String -> checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED }
+        refused = !granted(Manifest.permission.RECORD_AUDIO)
+        networkRefused = asksLocalNetwork && !granted(localNetwork)
+        if (!refused && !networkRefused) MicService.start(this)
     }
 
     private fun requestStart() {
         val wanted = buildList {
             add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            if (asksLocalNetwork) add(localNetwork)
         }
         ask.launch(wanted.toTypedArray())
     }
@@ -84,6 +90,12 @@ class MainActivity : ComponentActivity() {
         Text("Microphone is off", style = MaterialTheme.typography.headlineSmall)
         if (refused) {
             Text("Microphone access was refused. Allow it in Settings, Apps, Phone mic (test).")
+        }
+        if (networkRefused) {
+            Text(
+                "Your PC can't reach the phone without access to devices on your Wi-Fi. " +
+                    "Allow Nearby devices in Settings, Apps, Phone mic (test), Permissions.",
+            )
         }
         MicService.startError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(onClick = ::requestStart) { Text("Start") }

@@ -15,7 +15,7 @@ android {
         applicationId = "dev.phonemic.prototype"
         minSdk = 29
         // 37 adds a local-network permission. Raise it together with pairing (M3).
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1"
         ndk { abiFilters += "arm64-v8a" }
