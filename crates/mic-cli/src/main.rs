@@ -4,20 +4,21 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use mic_codec::{Decoder, Encoder, Quality};
+use mic_codec::{Encoder, Quality};
 use mic_core::packet::{AudioPacket, FrameLen, MAX_AUDIO, MAX_PACKET};
-use mic_core::playout::{DelayPreset, Playout, Stats};
-use mic_dsp::{Controls, Meter, Processed, Settings as Effects};
+use mic_core::playout::DelayPreset;
+use mic_dsp::{Controls, Settings as Effects};
 use mic_link::MAX_DATAGRAM;
-use mic_net::{Hello, PhoneState, Settings, Status, TIMEOUT_US};
+use mic_net::{Hello, PhoneState, Settings, TIMEOUT_US};
 use mic_pc::effects;
+use mic_pc::receiver::{Link, Output, Receiver, ReceiverConfig, Speakers, micros};
 use mic_pc::store as keys;
-use mic_win::{DeviceInfo, Error, Stream};
+use mic_win::{DeviceInfo, Error};
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -513,214 +514,56 @@ impl Random {
     }
 }
 
-fn micros(clock: Instant) -> i64 {
-    clock.elapsed().as_micros() as i64
-}
-
 // -------------------------------------------------------------- receiving
 
-struct Datagram {
-    at: i64,
-    len: usize,
-    data: [u8; MAX_PACKET],
+/// The receiver settings the options ask for.
+fn receiver_config(o: &Options, effects: Effects) -> Result<ReceiverConfig> {
+    let output = Output::Device(pick(mic_win::outputs()?, o.need("output")?)?);
+    let speakers = match o.get("speakers") {
+        Some("off") => Speakers::Off,
+        Some(name) => Speakers::Device(pick(mic_win::outputs()?, name)?),
+        None => Speakers::Default,
+    };
+    Ok(ReceiverConfig {
+        output,
+        speakers,
+        small_buffers: o.get("normal-buffer").is_none(),
+        delay: o.preset()?,
+        effects,
+    })
 }
 
-struct Receiver {
-    stream: Stream,
-    /// What the speakers play, for echo cancellation. Stops when dropped.
-    _speakers: Option<Stream>,
-    address: SocketAddr,
-    stats: Arc<Mutex<Stats>>,
-    /// Longest the audio thread spent filling one buffer, in microseconds.
-    slowest: Arc<AtomicU64>,
-    meter: Arc<Meter>,
-    stop: Arc<AtomicBool>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Receiver {
-    /// Plays whatever audio arrives on `socket`. Phone statuses go to `link`.
-    fn start(
-        o: &Options,
-        socket: UdpSocket,
-        clock: Instant,
-        link: Option<Arc<Link>>,
-        effects: Effects,
-    ) -> Result<(Self, Controls)> {
-        let device = pick(mic_win::outputs()?, o.need("output")?)?;
-        if !device.is_virtual {
-            return Err(format!(
-                "'{}' looks like real speakers, so you would hear the microphone",
-                device.name
-            )
-            .into());
-        }
-        socket.set_read_timeout(Some(Duration::from_millis(100)))?;
-        let address = socket.local_addr()?;
-        let (mut queue, mut packets) = rtrb::RingBuffer::<Datagram>::new(128);
-        let stop = Arc::new(AtomicBool::new(false));
-        let thread = {
-            let stop = stop.clone();
-            std::thread::spawn(move || {
-                let mut data = [0; MAX_PACKET];
-                let mut opened = [0; MAX_DATAGRAM];
-                while !stop.load(Ordering::Relaxed) {
-                    // Oversized datagrams come back as errors here and are dropped.
-                    let Ok((len, _)) = socket.recv_from(&mut data) else {
-                        continue;
-                    };
-                    let at = micros(clock);
-                    let Some(link) = &link else {
-                        let _ = queue.push(Datagram { at, len, data });
-                        continue;
-                    };
-                    // From the phone: only what opens with the current session counts.
-                    let mut inner = [0; MAX_PACKET];
-                    let len = {
-                        let mut session = link.session.lock().unwrap();
-                        match session
-                            .as_mut()
-                            .and_then(|s| s.open(&data[..len], &mut opened))
-                        {
-                            Some(i) => {
-                                inner[..i.len()].copy_from_slice(i);
-                                i.len()
-                            }
-                            None => continue,
-                        }
-                    };
-                    if let Some(s) = Status::parse(&inner[..len]) {
-                        link.answered(s, at);
-                        continue;
-                    }
-                    let _ = queue.push(Datagram {
-                        at,
-                        len,
-                        data: inner,
-                    });
-                }
-            })
-        };
-        let preset = o.preset()?;
-        let (chain, controls, mut speakers) = mic_dsp::chain(effects);
-        let meter = controls.meter.clone();
-        // Echo cancellation listens to the speakers. Never to our own output,
-        // which would cancel the voice itself.
-        let heard = match o.get("speakers") {
-            Some("off") => None,
-            Some(name) => Some(pick(mic_win::outputs()?, name)?),
-            None => Some(mic_win::default_output()?),
-        }
-        .filter(|s| s.id != device.id);
-        let speaker_stream = match &heard {
-            Some(s) => {
-                let stream = mic_win::record_output(&s.id, move |a| speakers.push(a))?;
-                println!("Echo cancellation listens to {}", s.name);
-                Some(stream)
-            }
-            None => {
-                println!("Echo cancellation has no speakers to listen to");
-                None
-            }
-        };
-        let decoder = Processed {
-            decoder: Decoder::new().map_err(|e| e.message())?,
-            chain,
-        };
-        let stats = Arc::new(Mutex::new(Stats::default()));
-        let slowest = Arc::new(AtomicU64::new(0));
-        let (shared, worst) = (stats.clone(), slowest.clone());
-        let small = o.get("normal-buffer").is_none();
-        let stream = mic_win::play(&device.id, small, move |info| {
-            let mut playout = Playout::new(decoder, preset, info.period_us());
-            move |out: &mut [f32]| {
-                let began = micros(clock);
-                while let Ok(d) = packets.pop() {
-                    if let Ok(p) = AudioPacket::parse(&d.data[..d.len]) {
-                        playout.push(&p, d.at);
-                    }
-                }
-                playout.pull(out, began);
-                // Never wait for the reader: skip this update if it is busy.
-                if let Ok(mut s) = shared.try_lock() {
-                    *s = playout.stats();
-                }
-                worst.fetch_max((micros(clock) - began) as u64, Ordering::Relaxed);
-            }
-        })?;
-        println!(
-            "Playing into {} with {:.1} ms buffers{}",
-            device.name,
-            stream.info.period as f64 / 48.0,
-            if stream.info.low_latency {
-                " (small-buffer mode)"
-            } else {
-                ""
-            }
-        );
-        let receiver = Self {
-            stream,
-            _speakers: speaker_stream,
-            address,
-            stats,
-            slowest,
-            meter,
-            stop,
-            thread: Some(thread),
-        };
-        Ok((receiver, controls))
+/// Starts the receiver and says what it is doing, as the tool always has.
+fn start_receiver(
+    o: &Options,
+    socket: UdpSocket,
+    clock: Instant,
+    link: Option<Arc<Link>>,
+    effects: Effects,
+) -> Result<(Receiver, Controls)> {
+    let (receiver, controls, started) =
+        Receiver::start(receiver_config(o, effects)?, socket, clock, link)?;
+    match &started.echo_from {
+        Some(name) => println!("Echo cancellation listens to {name}"),
+        None => println!("Echo cancellation has no speakers to listen to"),
     }
-
-    fn report(&self, seconds: u64) {
-        let s = *self.stats.lock().unwrap();
-        println!(
-            "{seconds:>5}s  wait {:>5.1} ms (target {:>5.1})  speed {:>+6.0} ppm  received {}  lost {}  repaired {}  late {}  ran dry {}  skipped {}  added {}",
-            s.wait_us as f64 / 1e3,
-            s.target_us as f64 / 1e3,
-            s.correction_ppm,
-            s.received,
-            s.lost,
-            s.repaired,
-            s.late,
-            s.underruns,
-            s.skipped,
-            s.inserted,
-        );
-        let m = self.meter.read();
-        let db = |v: f32| 20.0 * v.max(1e-6).log10();
-        println!(
-            "        level in {:.0} dB, out {:.0} dB  automatic gain {:+.1} dB  gate {}  voice {}",
-            db(m.input_peak),
-            db(m.output_peak),
-            m.auto_gain_db,
-            if m.gate_open { "open" } else { "closed" },
-            if m.voice { "yes" } else { "no" },
-        );
-        let echo = if m.echo_cancelled_db.is_finite() {
-            format!("{:.0} dB", m.echo_cancelled_db)
+    println!(
+        "Playing into {} with {:.1} ms buffers{}",
+        started.output_name,
+        started.period_ms,
+        if started.low_latency {
+            " (small-buffer mode)"
         } else {
-            "still learning".into()
-        };
-        println!(
-            "        background {:.0} dB  echo removed {echo}",
-            m.background_db
-        );
-    }
-}
-
-impl Drop for Receiver {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            ""
         }
-    }
+    );
+    Ok((receiver, controls))
 }
 
 fn receive(o: &Options) -> Result<()> {
     let clock = Instant::now();
     let effects = o.effects(Effects::default())?;
-    let (receiver, controls) = Receiver::start(
+    let (receiver, controls) = start_receiver(
         o,
         UdpSocket::bind(o.get("bind").unwrap_or("127.0.0.1:47800"))?,
         clock,
@@ -728,25 +571,9 @@ fn receive(o: &Options) -> Result<()> {
         effects,
     )?;
     let asked = type_to_adjust(controls, effects, false);
-    println!("Listening on {}. Not encrypted.", receiver.address);
+    println!("Listening on {}. Not encrypted.", receiver.address());
     let seconds = o.number("seconds", f64::MAX)?;
     watch(&receiver, clock, seconds, Some(&asked))
-}
-
-/// Latest word from the phone.
-#[derive(Default)]
-struct Link {
-    /// Status, when it arrived, and the round trip in microseconds.
-    last: Mutex<Option<(Status, i64, i64)>>,
-    /// The encrypted session, replaced on every reconnect.
-    session: Mutex<Option<mic_link::Session>>,
-}
-
-impl Link {
-    fn answered(&self, s: Status, at: i64) {
-        let trip = i64::from((at as u32).wrapping_sub(s.stamp));
-        *self.last.lock().unwrap() = Some((s, at, trip));
-    }
 }
 
 /// What phones running the app answer on the network.
@@ -965,7 +792,7 @@ fn connect(o: &Options) -> Result<()> {
     let socket = UdpSocket::bind("0.0.0.0:0")?;
     socket.connect(to)?;
     let hello = socket.try_clone()?;
-    let link = Arc::new(Link::default());
+    let link = Link::new();
     println!("Connected to {}, encrypted.", first.session.peer.name);
     *link.session.lock().unwrap() = Some(first.session);
     // Closing this tells the phone we left.
@@ -975,7 +802,7 @@ fn connect(o: &Options) -> Result<()> {
     if effects != saved {
         keys::save_effects(&effects::to_words(&effects))?;
     }
-    let (receiver, controls) = Receiver::start(o, socket, clock, Some(link.clone()), effects)?;
+    let (receiver, controls) = start_receiver(o, socket, clock, Some(link.clone()), effects)?;
     let asked = type_to_adjust(controls, effects, true);
     // A steady log makes typing hard, so it is only on when asked for.
     let log = o.get("log").is_some();
@@ -1008,7 +835,7 @@ fn connect(o: &Options) -> Result<()> {
                 return Ok(());
             }
         }
-        if let Some(why) = receiver.stream.failure() {
+        if let Some(why) = receiver.failure() {
             return Err(format!("output stopped: {why}").into());
         }
         let now_us = micros(clock);
@@ -1063,8 +890,8 @@ fn connect(o: &Options) -> Result<()> {
                 println!("Not connected, so nothing to measure");
             }
             if let Some((s, _, trip)) = fresh {
-                receiver.report(clock.elapsed().as_secs());
-                let p = receiver.stats.lock().unwrap().wait_us as f64;
+                println!("{}", receiver.report(clock.elapsed().as_secs()));
+                let p = receiver.stats().wait_us as f64;
                 // 2.5 ms is the codec. The PC's own output and cable come on top.
                 let frame = settings.frame.micros() as f64;
                 let total = f64::from(s.mic_delay_us) + frame + 2_500.0 + trip as f64 / 2.0 + p;
@@ -1086,7 +913,7 @@ fn watch(receiver: &Receiver, clock: Instant, seconds: f64, asked: Option<&Asked
     let mut next = every;
     while clock.elapsed().as_secs_f64() < seconds {
         std::thread::sleep(Duration::from_millis(100));
-        if let Some(why) = receiver.stream.failure() {
+        if let Some(why) = receiver.failure() {
             return Err(format!("output stopped: {why}").into());
         }
         if let Some(a) = asked {
@@ -1094,10 +921,10 @@ fn watch(receiver: &Receiver, clock: Instant, seconds: f64, asked: Option<&Asked
                 return Ok(());
             }
             if a.status.swap(false, Ordering::Relaxed) {
-                receiver.report(clock.elapsed().as_secs());
+                println!("{}", receiver.report(clock.elapsed().as_secs()));
             }
         } else if clock.elapsed().as_secs() >= next {
-            receiver.report(next);
+            println!("{}", receiver.report(next));
             next += every;
         }
     }
@@ -1210,8 +1037,8 @@ fn selftest(o: &Options) -> Result<()> {
         ceiling_db: 0.0,
         ..Effects::default()
     };
-    let (receiver, _) = Receiver::start(o, UdpSocket::bind("127.0.0.1:0")?, clock, None, plain)?;
-    let to = receiver.address;
+    let (receiver, _) = start_receiver(o, UdpSocket::bind("127.0.0.1:0")?, clock, None, plain)?;
+    let to = receiver.address();
     let stop = AtomicBool::new(false);
     std::thread::scope(|s| -> Result<()> {
         let sending = s.spawn(|| sender.run(to, clock, &stop, &spoken));
@@ -1225,10 +1052,7 @@ fn selftest(o: &Options) -> Result<()> {
     }
     drop(capture);
 
-    println!(
-        "\nSlowest buffer fill {} us",
-        receiver.slowest.load(Ordering::Relaxed)
-    );
+    println!("\nSlowest buffer fill {} us", receiver.slowest_us());
     summary(&heard.lock().unwrap(), &spoken.lock().unwrap(), signal)
 }
 
