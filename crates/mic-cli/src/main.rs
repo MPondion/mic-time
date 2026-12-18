@@ -15,6 +15,7 @@ use mic_core::playout::DelayPreset;
 use mic_dsp::{Controls, Settings as Effects};
 use mic_link::MAX_DATAGRAM;
 use mic_net::{Hello, PhoneState, Settings, TIMEOUT_US};
+use mic_pc::discover::{self, Choice};
 use mic_pc::effects;
 use mic_pc::receiver::{Link, Output, Receiver, ReceiverConfig, Speakers, micros};
 use mic_pc::store as keys;
@@ -576,33 +577,18 @@ fn receive(o: &Options) -> Result<()> {
     watch(&receiver, clock, seconds, Some(&asked))
 }
 
-/// What phones running the app answer on the network.
-fn search() -> Result<Vec<mic_win::discover::Found>> {
-    let service = format!("{}.local", mic_link::SERVICE);
-    mic_win::discover::browse(&service, std::time::Duration::from_secs(2))
-}
-
 fn find_phones() -> Result<()> {
     println!("Looking for phones for 2 seconds...");
-    let found = search()?;
+    let found = discover::search(Duration::from_secs(2))?;
     if found.is_empty() {
         println!(
             "None found. Is the app started on the phone, on the same Wi-Fi? Some networks block finding devices: then use connect --phone ADDRESS."
         );
         return Ok(());
     }
-    let paired: Vec<String> = keys::phones()?
-        .iter()
-        .map(|p| mic_link::fingerprint(&p.key))
-        .collect();
     for f in &found {
-        let id = f.prop("id").unwrap_or("?");
-        let mark = if paired.iter().any(|p| p == id) {
-            "paired"
-        } else {
-            "not paired"
-        };
-        println!("  {}  {}  {}  {}", f.name, f.addr, id, mark);
+        let mark = if f.paired { "paired" } else { "not paired" };
+        println!("  {}  {}  {}  {}", f.name, f.addr, f.fingerprint, mark);
     }
     Ok(())
 }
@@ -611,50 +597,30 @@ fn find_phones() -> Result<()> {
 /// on the network, or the only phone found when none is paired yet.
 fn choose_phone() -> Result<IpAddr> {
     println!("Looking for your phone...");
-    let found = search()?;
-    let paired: Vec<String> = keys::phones()?
-        .iter()
-        .map(|p| mic_link::fingerprint(&p.key))
-        .collect();
-    let mine: Vec<_> = found
-        .iter()
-        .filter(|f| {
-            f.prop("id")
-                .is_some_and(|id| paired.iter().any(|p| p == id))
-        })
-        .collect();
-    let pick = match (mine.as_slice(), found.as_slice()) {
-        ([one], _) => *one,
-        ([], [one]) => one,
-        ([], []) => {
-            return Err(
-                "no phone found. Is the app started, on the same Wi-Fi? Or use --phone ADDRESS"
-                    .into(),
-            );
+    let found = discover::search(Duration::from_secs(2))?;
+    match discover::choose(&found, false) {
+        Choice::One(p) => {
+            println!("Found {} at {}", p.name, p.addr);
+            Ok(p.addr)
         }
-        _ => {
-            let names: Vec<_> = if mine.is_empty() {
-                found.iter().collect()
-            } else {
-                mine.clone()
-            };
-            let list: Vec<String> = names
+        Choice::None => Err(
+            "no phone found. Is the app started, on the same Wi-Fi? Or use --phone ADDRESS".into(),
+        ),
+        Choice::Several(all) => {
+            let list: Vec<String> = all
                 .iter()
                 .map(|f| format!("{} ({})", f.name, f.addr))
                 .collect();
-            return Err(format!(
+            Err(format!(
                 "several phones found: {}. Pick one with --phone ADDRESS",
                 list.join(", ")
             )
-            .into());
+            .into())
         }
-    };
-    // Only ever call phones on this network, as the phone itself requires.
-    if !mic_net::is_local(pick.addr) {
-        return Err(format!("{} announced a non-local address {}", pick.name, pick.addr).into());
+        Choice::NotLocal(p) => {
+            Err(format!("{} announced a non-local address {}", p.name, p.addr).into())
+        }
     }
-    println!("Found {} at {}", pick.name, pick.addr);
-    Ok(pick.addr)
 }
 
 fn list_phones() -> Result<()> {
