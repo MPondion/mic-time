@@ -144,6 +144,13 @@ test("the level moves the dial without React rendering", async () => {
   expect(renders).toBe(before);
 });
 
+test("Escape hides the panel", async () => {
+  const send = show("live");
+  await button("Mute");
+  await userEvent.keyboard("{Escape}");
+  expect(send).toHaveBeenCalledWith("hide");
+});
+
 test("the dial covers -60 dB to full scale", () => {
   expect(segments(0)).toBe(0);
   expect(segments(0.001)).toBe(0);

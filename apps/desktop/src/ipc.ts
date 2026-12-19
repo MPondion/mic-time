@@ -17,6 +17,7 @@ type Commands = {
   forget: [{ name: string }, void];
   set_start_with_windows: [{ on: boolean }, void];
   fit: [{ height: number }, void];
+  hide: [undefined, void];
 };
 
 /** The program behind the panel. Tests and the preview swap it. */

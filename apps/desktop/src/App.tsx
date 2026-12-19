@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Host } from "./ipc";
 import { Choice } from "./parts/Choice";
 import { Dial } from "./parts/Dial";
@@ -119,14 +119,29 @@ export function App({ host }: { host: Host }) {
     if (urgent) setPage("main");
   }, [urgent]);
 
-  // The window is as tall as the panel.
-  const ready = view !== null;
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") void host.send("hide");
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [host]);
+
+  // The window is as tall as the panel. An observer alone is not enough: it
+  // sleeps while the window is hidden, and the window waits for this to show.
+  const ready = view !== null;
+  useLayoutEffect(() => {
     const el = panel.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(() => {
-      void host.send("fit", { height: Math.ceil(el.offsetHeight) });
-    });
+    if (!el) return;
+    let told = 0;
+    const tell = () => {
+      const height = Math.ceil(el.offsetHeight);
+      if (height !== told) void host.send("fit", { height });
+      told = height;
+    };
+    tell();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(tell);
     watch.observe(el);
     return () => watch.disconnect();
   }, [host, ready]);

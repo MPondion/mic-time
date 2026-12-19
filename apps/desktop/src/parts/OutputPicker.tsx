@@ -36,8 +36,6 @@ export function OutputPicker({ host, missing, onCancel, onChosen }: Props) {
       },
     );
 
-  if (!devices) return null;
-
   if (asking)
     return (
       <Notice
@@ -63,7 +61,8 @@ export function OutputPicker({ host, missing, onCancel, onChosen }: Props) {
       </Notice>
     );
 
-  const cable = devices.some((d) => d.isVirtual);
+  // Until the list is in, expect a cable: that is the usual case.
+  const cable = devices?.some((d) => d.isVirtual) ?? true;
   const title = missing
     ? "Your output is gone"
     : cable
@@ -94,7 +93,7 @@ export function OutputPicker({ host, missing, onCancel, onChosen }: Props) {
         </p>
       )}
       <ul className="devices" aria-label="Playback devices">
-        {devices.map((d) => (
+        {devices?.map((d) => (
           <li key={d.id}>
             <button
               onClick={() =>

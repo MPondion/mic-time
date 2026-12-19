@@ -11,6 +11,9 @@ async function host(): Promise<Host> {
   return tauri;
 }
 
+if (!import.meta.env.DEV)
+  addEventListener("contextmenu", (e) => e.preventDefault());
+
 void host().then((h) =>
   createRoot(document.getElementById("root")!).render(<App host={h} />),
 );

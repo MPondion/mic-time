@@ -80,14 +80,20 @@ fn main() -> std::io::Result<()> {
             name: "PC".into(),
         })
         .collect();
-    let socket = UdpSocket::bind(("127.0.0.1", mic_link::PORT))?;
-    let listener = TcpListener::bind(("127.0.0.1", mic_link::PORT))?;
+    // Only this PC, unless asked: with --lan it can be found like a real one.
+    let here = if args.iter().any(|a| a == "--lan") {
+        "0.0.0.0"
+    } else {
+        "127.0.0.1"
+    };
+    let socket = UdpSocket::bind((here, mic_link::PORT))?;
+    let listener = TcpListener::bind((here, mic_link::PORT))?;
     let door = Arc::new(Door::new(identity, "Fake phone", known));
     let shared = Arc::new(Shared::default());
-    println!("Fake phone {} on 127.0.0.1", door.fingerprint());
+    println!("Fake phone {} on {here}", door.fingerprint());
     // Announced like the real app. Windows gives this PC's network address,
-    // where the fake phone does not listen, so `mic-cli find` sees it but
-    // connecting still needs --phone 127.0.0.1.
+    // where the fake phone listens only with --lan. Without it `mic-cli find`
+    // sees it, but connecting needs --phone 127.0.0.1.
     #[cfg(windows)]
     let _advert = mic_win::discover::advertise(
         &format!("Fake phone.{}.local", mic_link::SERVICE),
