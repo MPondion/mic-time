@@ -1,0 +1,519 @@
+:root {
+  color-scheme: light dark;
+  --surface: #f6f5f2;
+  --raised: #ffffff;
+  --well: #eceae5;
+  --line: #d3d0c9;
+  --edge: #85827b; /* outlines of controls: 3:1 on the surface */
+  --text: #1c1c1b;
+  --muted: #5c5a55;
+  --live: #d63a26; /* only while the voice is going out */
+  --dial: #dad7d0;
+  --focus: #2f6fd6;
+  font-family: "Hanken Grotesk Variable", "Segoe UI", sans-serif;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #1a1a19;
+    --raised: #232322;
+    --well: #141413;
+    --line: #353431;
+    --edge: #78756e;
+    --text: #eceae5;
+    --muted: #a7a49d;
+    --live: #f0583f;
+    --dial: #3a3936;
+    --focus: #8db4f5;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  user-select: none;
+  cursor: default;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+  min-width: 0;
+}
+
+.quiet {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.75rem;
+}
+
+/* Header */
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.head .who {
+  flex: 1;
+  min-width: 0;
+}
+
+.head h1 {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.who p {
+  overflow-wrap: anywhere;
+}
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raised);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.pill.on::before {
+  background: var(--live);
+}
+
+.icon-button {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--muted);
+}
+
+.icon-button:hover {
+  background: var(--well);
+  color: var(--text);
+}
+
+/* Dial: 30 segments over 270 degrees */
+
+.dial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0 4px;
+  text-align: center;
+}
+
+.ring {
+  --level: 0deg;
+  position: relative;
+  width: 176px;
+  height: 176px;
+  border-radius: 50%;
+  background:
+    repeating-conic-gradient(
+      from -135deg,
+      var(--surface) 0deg 2.5deg,
+      transparent 2.5deg 9deg
+    ),
+    conic-gradient(
+      from -135deg,
+      var(--live) 0deg var(--level),
+      var(--dial) var(--level) 270deg,
+      transparent 270deg
+    );
+}
+
+.ring button {
+  position: absolute;
+  inset: 14px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--raised);
+}
+
+.ring button:hover {
+  border-color: var(--edge);
+}
+
+.ring.off button {
+  background: var(--well);
+  color: var(--muted);
+}
+
+/* Delay and quality */
+
+.facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 0;
+}
+
+.facts > div {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+}
+
+.facts dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+/* One-of-several choice */
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group h2 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.segments {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--well);
+}
+
+.segments button {
+  min-height: 40px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.segments button:hover {
+  color: var(--text);
+}
+
+.segments button[aria-pressed="true"] {
+  border-color: var(--edge);
+  background: var(--raised);
+  color: var(--text);
+}
+
+/* Fine-tune */
+
+.section {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.fold {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+
+.fold > button {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.fold > button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.fold .controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 0 8px;
+}
+
+.slider {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.row > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.slider input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--text);
+}
+
+.slider input:disabled {
+  opacity: 0.45;
+}
+
+.switch {
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--well);
+}
+
+.switch::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.switch[aria-checked="true"] {
+  background: var(--text);
+  border-color: var(--text);
+}
+
+.switch[aria-checked="true"]::before {
+  margin-left: auto;
+  background: var(--surface);
+}
+
+/* Messages that need reading or an answer */
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.notice h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.notice p {
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--raised);
+  font-weight: 600;
+}
+
+.button:hover {
+  border-color: var(--text);
+}
+
+.button.main {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--surface);
+}
+
+.actions .button {
+  flex: 1;
+}
+
+.code {
+  padding: 14px 0 10px;
+  font-size: 2.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-align: center;
+}
+
+.link {
+  flex: none;
+  min-height: 28px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  text-decoration-color: var(--text);
+}
+
+/* Devices */
+
+.devices {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.devices li + li {
+  border-top: 1px solid var(--line);
+}
+
+.devices button {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.devices button:hover {
+  background: var(--well);
+}
+
+.devices button:focus-visible {
+  outline-offset: -3px;
+  border-radius: 12px;
+}
+
+.devices strong {
+  display: block;
+  font-weight: 600;
+}
+
+.error {
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+
+/* Windows contrast themes choose the colours. */
+@media (forced-colors: active) {
+  .ring {
+    forced-color-adjust: none;
+    --surface: Canvas;
+    --live: Highlight;
+    --dial: GrayText;
+  }
+
+  .ring button,
+  .ring.off button {
+    background: ButtonFace;
+    color: ButtonText;
+    border-color: ButtonText;
+  }
+
+  .pill::before {
+    border: 1px solid CanvasText;
+  }
+
+  .pill.on::before {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .segments button[aria-pressed="true"],
+  .button.main {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .switch::before {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+
+  .switch[aria-checked="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <!-- Every screen at once, for looking at. Development only: not in the build.
+       gallery.html?only=live,muted&zoom=1.5&open=Settings -->
+  <head>
+    <meta charset="utf-8" />
+    <title>Mic it, every screen</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0; padding: 24px; display: flex; flex-wrap: wrap;
+        gap: 24px; align-items: flex-start;
+        background: light-dark(#dedcd6, #0d0d0c);
+        font: 13px "Segoe UI", sans-serif;
+      }
+      figure { margin: 0; }
+      figcaption { padding: 0 0 6px; }
+      iframe { width: 380px; height: 200px; border: 1px solid light-dark(#d3d0c9, #353431); border-radius: 8px; display: block; }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import { mockNames } from "/src/mock.ts";
+      const q = new URLSearchParams(location.search);
+      const only = q.get("only")?.split(",") ?? mockNames;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      for (const name of only) {
+        const figure = document.createElement("figure");
+        const caption = document.createElement("figcaption");
+        caption.textContent = name;
+        const frame = document.createElement("iframe");
+        frame.src = `/?mock=${name}`;
+        figure.append(caption, frame);
+        document.body.append(figure);
+        frame.onload = async () => {
+          const doc = frame.contentDocument;
+          while (!doc.querySelector(".panel")) await wait(20);
+          // Larger text in a panel of the same width.
+          if (q.get("text")) doc.documentElement.style.fontSize = `${q.get("text")}%`;
+          for (const label of q.get("open")?.split(",") ?? []) {
+            await wait(60);
+            [...doc.querySelectorAll("button")].find(
+              (b) => (b.getAttribute("aria-label") ?? b.textContent).trim().startsWith(label),
+            )?.click();
+          }
+          await wait(200);
+          const panel = doc.querySelector(".panel");
+          frame.style.height = `${panel.offsetHeight + 2}px`;
+          // Anything wider than the panel would be cut off.
+          const wide = [...doc.querySelectorAll("*")].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth);
+          if (doc.documentElement.scrollWidth > 380 || wide.length)
+            caption.textContent += ` OVERFLOW ${wide.map((e) => e.className || e.tagName)}`;
+        };
+      }
+    </script>
+  </body>
+</html>

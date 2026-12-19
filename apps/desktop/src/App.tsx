@@ -1,0 +1,204 @@
+import { useEffect, useRef, useState } from "react";
+import type { Host } from "./ipc";
+import { Choice } from "./parts/Choice";
+import { Dial } from "./parts/Dial";
+import { FineTune } from "./parts/FineTune";
+import { Close, Sliders } from "./parts/icons";
+import { capital, Message } from "./parts/Message";
+import { OutputPicker } from "./parts/OutputPicker";
+import { Settings } from "./parts/Settings";
+import { type Screen, shortName, type View } from "./view";
+
+const notes: Record<string, string> = {
+  calls: "Clear voice, steady background removed. The default.",
+  gaming: "Stronger cleanup for keyboards and fans.",
+  recording: "Lighter touch, no automatic level.",
+  raw: "Nothing changed. Echo removal stays on.",
+};
+
+const words: Record<Screen["kind"], string> = {
+  chooseOutput: "Not set up",
+  noPhone: "Not paired",
+  searching: "Looking",
+  several: "Looking",
+  calling: "Calling",
+  pairing: "Pairing",
+  live: "Live",
+  phoneMuted: "Muted",
+  micFailed: "No sound",
+  lost: "Lost",
+  retrying: "Waiting",
+  forgotten: "Not paired",
+  failed: "Stopped",
+};
+
+function Controls({ host, view }: { host: Host; view: View }) {
+  const onPhone = view.screen.kind === "phoneMuted";
+  const live = view.screen.kind === "live" && !view.muted;
+  const hint = onPhone
+    ? "Muted on the phone. Unmute in the phone app."
+    : view.muted
+      ? "Muted. Click to go live again"
+      : "Click to mute";
+  return (
+    <>
+      <Dial host={host} live={live} muted={view.muted} hint={hint} />
+      <dl className="facts">
+        <div>
+          <dt>Delay</dt>
+          <dd>{view.delayMs === null ? "..." : `${view.delayMs} ms`}</dd>
+        </div>
+        <div>
+          <dt>Quality</dt>
+          <dd>{capital(view.quality)}</dd>
+        </div>
+      </dl>
+      <Choice
+        label="Sound"
+        options={[
+          ["calls", "Calls"],
+          ["gaming", "Gaming"],
+          ["recording", "Record"],
+          ["raw", "Raw"],
+        ]}
+        chosen={view.preset}
+        note={notes[view.preset ?? ""] ?? "Your own settings."}
+        onPick={(name) => void host.send("set_preset", { name })}
+      />
+      <FineTune host={host} effects={view.effects} />
+    </>
+  );
+}
+
+function PlayingInto({ view, onChange }: { view: View; onChange: () => void }) {
+  if (!view.output) return null;
+  const name = shortName(view.output.name);
+  return (
+    <section className="section group">
+      <div className="row">
+        <span>
+          <span className="quiet">Playing into </span>
+          <strong>{name}</strong>
+        </span>
+        <button
+          className="link"
+          aria-label="Change where it plays"
+          onClick={onChange}
+        >
+          Change
+        </button>
+      </div>
+      {view.output.isVirtual ? (
+        <p>
+          In Discord or WhatsApp, choose{" "}
+          <strong>{view.listenTo ?? `the other end of ${name}`}</strong> as
+          your microphone.
+        </p>
+      ) : (
+        <p>This is not a virtual cable, so other apps can't hear you.</p>
+      )}
+    </section>
+  );
+}
+
+export function App({ host }: { host: Host }) {
+  const [view, setView] = useState<View | null>(null);
+  const [page, setPage] = useState<"main" | "settings" | "output">("main");
+  const panel = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const stop = host.onView(setView);
+    void host.send("view").then((v) => setView((newer) => newer ?? v));
+    return stop;
+  }, [host]);
+
+  const kind = view?.screen.kind;
+  // These two need an answer, whatever was open.
+  const urgent = kind === "pairing" || kind === "chooseOutput";
+  useEffect(() => {
+    if (urgent) setPage("main");
+  }, [urgent]);
+
+  // The window is as tall as the panel.
+  const ready = view !== null;
+  useEffect(() => {
+    const el = panel.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => {
+      void host.send("fit", { height: Math.ceil(el.offsetHeight) });
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [host, ready]);
+
+  if (!view) return null;
+  const { screen } = view;
+  const live = screen.kind === "live" && !view.muted;
+  const connected =
+    ["live", "phoneMuted", "micFailed"].includes(screen.kind);
+  const shown = urgent ? "main" : page;
+
+  return (
+    <main className="panel" ref={panel}>
+      <header className="head">
+        <div className="who">
+          <h1>{shown === "settings" ? "Settings" : "Mic it"}</h1>
+          <p className="quiet">
+            {view.phone && connected
+              ? `${view.phone} on Wi-Fi, encrypted`
+              : "No phone connected"}
+          </p>
+        </div>
+        <span className={live ? "pill on" : "pill"}>
+          {screen.kind === "live" && view.muted ? "Muted" : words[screen.kind]}
+        </span>
+        {!urgent && (
+          <button
+            className="icon-button"
+            aria-label={shown === "main" ? "Settings" : "Back"}
+            onClick={() => setPage(shown === "main" ? "settings" : "main")}
+          >
+            {shown === "main" ? <Sliders /> : <Close />}
+          </button>
+        )}
+      </header>
+
+      {shown === "settings" && (
+        <Settings
+          host={host}
+          view={view}
+          onPair={() => {
+            setPage("main");
+            void host.send("pair");
+          }}
+        />
+      )}
+      {shown === "output" && (
+        <OutputPicker
+          host={host}
+          missing={null}
+          onCancel={() => setPage("main")}
+          onChosen={() => setPage("main")}
+        />
+      )}
+      {shown === "main" && (
+        <>
+          {screen.kind === "chooseOutput" ? (
+            <OutputPicker
+              key={screen.missing}
+              host={host}
+              missing={screen.missing}
+            />
+          ) : screen.kind === "live" || screen.kind === "phoneMuted" ? (
+            <Controls host={host} view={view} />
+          ) : (
+            <Message host={host} screen={screen} />
+          )}
+          {screen.kind !== "pairing" && (
+            <PlayingInto view={view} onChange={() => setPage("output")} />
+          )}
+        </>
+      )}
+    </main>
+  );
+}
