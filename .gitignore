@@ -1,6 +1,8 @@
 # Build output
 target/
 dist/
+node_modules/
+apps/desktop/src-tauri/gen/
 *.apk
 *.wav
 # Android and Gradle

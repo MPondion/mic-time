@@ -1,0 +1,28 @@
+[package]
+name = "mic-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Mic it for Windows: a tray app around mic-pc."
+
+[lib]
+name = "mic_desktop"
+
+[dependencies]
+mic-codec = { path = "../../../crates/mic-codec" }
+mic-core = { path = "../../../crates/mic-core" }
+mic-dsp = { path = "../../../crates/mic-dsp" }
+mic-net = { path = "../../../crates/mic-net" }
+mic-pc = { path = "../../../crates/mic-pc" }
+mic-win = { path = "../../../crates/mic-win" }
+# The panel's data as JSON (MIT/Apache).
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# The real phone engine, run in-process as a fake phone.
+mic-android = { path = "../../../crates/mic-android" }
+mic-link = { path = "../../../crates/mic-link" }
+serde_json = "1"
+
+[lints]
+workspace = true

@@ -824,6 +824,22 @@ name = "mic-core"
 version = "0.1.0"
 
 [[package]]
+name = "mic-desktop"
+version = "0.1.0"
+dependencies = [
+ "mic-android",
+ "mic-codec",
+ "mic-core",
+ "mic-dsp",
+ "mic-link",
+ "mic-net",
+ "mic-pc",
+ "mic-win",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mic-dsp"
 version = "0.1.0"
 dependencies = [
