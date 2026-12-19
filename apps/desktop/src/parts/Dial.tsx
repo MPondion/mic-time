@@ -16,7 +16,7 @@ type Props = { host: Host; live: boolean; muted: boolean; hint: string };
 export function Dial({ host, live, muted, hint }: Props) {
   const ring = useRef<HTMLDivElement>(null);
 
-  // Straight to the element: thirty React renders a second would cost more
+  // Straight to the element: twenty React renders a second would cost more
   // than the drawing.
   useEffect(() => {
     if (!live) return;
@@ -28,7 +28,8 @@ export function Dial({ host, live, muted, hint }: Props) {
     };
     const stop = host.onLevel((level) => {
       // Up at once, down a few segments at a time, so it can be read.
-      draw(Math.max(segments(level), shown - 2));
+      // Silence is said only once, so it has to empty the dial by itself.
+      draw(level > 0 ? Math.max(segments(level), shown - 3) : 0);
     });
     return () => {
       stop();

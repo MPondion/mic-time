@@ -28,7 +28,7 @@ const GAP: f64 = 12.0;
 /// Given to the program when Windows starts it: stay in the tray.
 const QUIET: &str = "--tray";
 /// While somebody is looking, and while nobody is.
-const LOOK: Duration = Duration::from_millis(33);
+const LOOK: Duration = Duration::from_millis(50);
 const GLANCE: Duration = Duration::from_millis(250);
 
 /// The window's side of things.

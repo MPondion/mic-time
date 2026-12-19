@@ -144,6 +144,26 @@ test("the level moves the dial without React rendering", async () => {
   expect(renders).toBe(before);
 });
 
+test("the dial empties when silence is said once", async () => {
+  let level: (n: number) => void = () => {};
+  const host: Host = {
+    ...mockHost("live"),
+    onLevel: (cb) => {
+      level = cb;
+      return () => {};
+    },
+  };
+  const { container } = render(<App host={host} />);
+  const ring = await waitFor(() => {
+    const el = container.querySelector<HTMLElement>(".ring");
+    expect(el).toBeTruthy();
+    return el!;
+  });
+  level(1);
+  level(0);
+  expect(ring.style.getPropertyValue("--level")).toBe("0deg");
+});
+
 test("Escape hides the panel", async () => {
   const send = show("live");
   await button("Mute");
