@@ -15,6 +15,7 @@ fn config(output: Output) -> ReceiverConfig {
         output,
         speakers: Speakers::Off,
         small_buffers: true,
+        allow_any_output: false,
         delay: DelayPreset::Normal,
         // Raw keeps the tone as sent, so levels are predictable.
         effects: mic_dsp::Preset::Raw.settings(),
@@ -92,7 +93,7 @@ fn muted_output_is_silent() {
 }
 
 #[test]
-fn a_real_speaker_output_is_refused() {
+fn real_speakers_need_an_explicit_yes() {
     let speakers = DeviceInfo {
         id: "{0.0.0.00000000}.{speakers}".into(),
         name: "Speakers (Realtek)".into(),
@@ -100,7 +101,7 @@ fn a_real_speaker_output_is_refused() {
     };
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     let err = Receiver::start(
-        config(Output::Device(speakers)),
+        config(Output::Device(speakers.clone())),
         socket,
         Instant::now(),
         None,
@@ -112,4 +113,14 @@ fn a_real_speaker_output_is_refused() {
         err.contains("Speakers (Realtek)") && err.contains("real speakers"),
         "{err}"
     );
+
+    // Allowed, it gets as far as opening the device, which does not exist.
+    let mut cfg = config(Output::Device(speakers));
+    cfg.allow_any_output = true;
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let err = Receiver::start(cfg, socket, Instant::now(), None)
+        .err()
+        .expect("no such device")
+        .to_string();
+    assert!(!err.contains("real speakers"), "{err}");
 }

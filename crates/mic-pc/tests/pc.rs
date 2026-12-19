@@ -127,10 +127,12 @@ fn config(target: Target) -> Config {
         name: "Test PC".into(),
         target,
         may_pair: true,
+        keep_trying: false,
         receiver: ReceiverConfig {
             output: Output::Null { period_us: 10_000 },
             speakers: Speakers::Off,
             small_buffers: true,
+            allow_any_output: false,
             delay: DelayPreset::Normal,
             effects: mic_dsp::Preset::Raw.settings(),
         },
@@ -383,4 +385,57 @@ fn several_paired_phones_are_named_not_picked() {
         State::Several(vec!["Galaxy".into(), "Tablet".into()])
     );
     pc.stop();
+}
+
+/// As the tray app calls: only a phone it knows, for as long as it takes.
+fn patient(target: Target) -> Config {
+    Config {
+        may_pair: false,
+        keep_trying: true,
+        ..config(target)
+    }
+}
+
+#[test]
+fn a_tray_app_keeps_trying_until_the_phone_answers() {
+    let _turn = setup();
+    let id = Identity::generate();
+    store::save(id.public, "Test phone").unwrap();
+    // A port nothing listens on.
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let a = free.local_addr().unwrap();
+    drop(free);
+    let pc = Pc::start(patient(Target::Address { tcp: a, udp: a })).unwrap();
+    let mut seen = vec![];
+    let s = wait_for(&pc, Duration::from_secs(10), &mut seen, |s| {
+        matches!(s.state, State::Retrying(_))
+    });
+    assert_eq!(s.state, State::Retrying("cannot reach the phone".into()));
+    let phone = Phone::start(&id, true, a.port());
+    wait_for(&pc, Duration::from_secs(15), &mut seen, |s| {
+        s.state == State::Live
+    });
+    pc.stop();
+    phone.stop();
+}
+
+#[test]
+fn a_phone_that_forgot_this_pc_is_not_called_in_a_loop() {
+    let _turn = setup();
+    let phone = Phone::start(&Identity::generate(), false, 0);
+    store::save(phone.public(), "Test phone").unwrap();
+    phone.door.open_pairing();
+    let pc = Pc::start(patient(phone.at())).unwrap();
+    let mut seen = vec![];
+    wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
+        s.state == State::Forgotten
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(pc.snapshot().state, State::Forgotten);
+    assert!(
+        !seen.iter().any(|s| matches!(s, State::Pairing { .. })),
+        "{seen:?}"
+    );
+    pc.stop();
+    phone.stop();
 }

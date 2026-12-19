@@ -533,6 +533,7 @@ fn receiver_config(o: &Options, effects: Effects) -> Result<ReceiverConfig> {
         output,
         speakers,
         small_buffers: o.get("normal-buffer").is_none(),
+        allow_any_output: false,
         delay: o.preset()?,
         effects,
     })

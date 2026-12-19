@@ -45,6 +45,17 @@ pub fn save_output(device_id: &str) -> Result<()> {
     Ok(std::fs::write(folder()?.join("output.txt"), device_id)?)
 }
 
+/// The sound quality the person chose: low, balanced or high.
+pub fn quality() -> Result<Option<String>> {
+    Ok(read_optional("quality.txt")?
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty()))
+}
+
+pub fn save_quality(name: &str) -> Result<()> {
+    Ok(std::fs::write(folder()?.join("quality.txt"), name)?)
+}
+
 /// Loads this PC's identity, creating it on first use.
 pub fn identity() -> Result<Identity> {
     let path = folder()?.join("identity.bin");

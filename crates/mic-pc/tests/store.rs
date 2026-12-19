@@ -49,6 +49,11 @@ fn the_key_store_keeps_phones_and_choices() {
         Some("{0.0.0.00000000}.{abc}")
     );
 
+    // and the quality
+    assert_eq!(store::quality().unwrap(), None);
+    store::save_quality("high").unwrap();
+    assert_eq!(store::quality().unwrap().as_deref(), Some("high"));
+
     // the identity is made once and stays the same
     let first = store::identity().unwrap().public;
     assert_eq!(store::identity().unwrap().public, first);

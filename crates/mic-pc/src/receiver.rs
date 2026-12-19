@@ -39,6 +39,9 @@ pub struct ReceiverConfig {
     pub output: Output,
     pub speakers: Speakers,
     pub small_buffers: bool,
+    /// Allow an output that does not look like a virtual cable. Only after a
+    /// person said yes: they would hear their own voice.
+    pub allow_any_output: bool,
     pub delay: DelayPreset,
     pub effects: mic_dsp::Settings,
 }
@@ -110,6 +113,7 @@ impl Receiver {
     ) -> Result<(Self, Controls, Started)> {
         if let Output::Device(d) = &cfg.output
             && !d.is_virtual
+            && !cfg.allow_any_output
         {
             return Err(format!(
                 "'{}' looks like real speakers, so you would hear the microphone",

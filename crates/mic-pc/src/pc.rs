@@ -43,6 +43,9 @@ pub struct Config {
     /// The first call may pair with a phone a person confirms. Calls after a
     /// drop never pair.
     pub may_pair: bool,
+    /// Keep calling when the first call finds the phone busy or unreachable,
+    /// as a program in the tray should. Otherwise the first error is final.
+    pub keep_trying: bool,
     pub receiver: ReceiverConfig,
     pub settings: Settings,
     /// How long a pairing code waits for `answer_pairing`.
@@ -59,6 +62,7 @@ impl Config {
             name,
             target,
             may_pair: true,
+            keep_trying: false,
             receiver,
             settings,
             answer_within: mic_link::ANSWER_WITHIN,
@@ -86,6 +90,11 @@ pub enum State {
     MicFailed,
     /// Was connected; calling again.
     Lost,
+    /// No call has worked yet, for this reason; calling again. Only with
+    /// `keep_trying`.
+    Retrying(String),
+    /// The phone no longer knows this PC: pair again. Only with `keep_trying`.
+    Forgotten,
     /// Stopped for good, with the reason. Start again to retry.
     Failed(String),
 }
@@ -287,6 +296,7 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
         name,
         target,
         may_pair,
+        keep_trying,
         receiver,
         settings,
         answer_within,
@@ -362,7 +372,9 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
                 retry_at = micros(clock) + search_every.as_micros() as i64;
                 continue;
             };
-            if !connected_once {
+            // Between retries the reason stays up instead of flickering.
+            let retrying = matches!(inner.state.lock().unwrap().0, State::Retrying(_));
+            if !connected_once && !retrying {
                 inner.set(State::Calling(label));
             }
             let pairing = may_pair && !connected_once;
@@ -405,6 +417,23 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
                     connected_once = true;
                     continue;
                 }
+                Err(mic_link::Error::Refused(Refusal::NotPaired | Refusal::PairingRejected))
+                    if keep_trying && !pairing =>
+                {
+                    inner.set(State::Forgotten);
+                    break;
+                }
+                Err(e @ (mic_link::Error::Io(_) | mic_link::Error::Refused(Refusal::Busy)))
+                    if keep_trying && !connected_once && !unanswered =>
+                {
+                    let why = match e {
+                        mic_link::Error::Io(_) => "cannot reach the phone",
+                        _ => "the phone is busy with another PC",
+                    };
+                    inner.set(State::Retrying(why.into()));
+                    retry_at = micros(clock) + back_off(tries);
+                    tries += 1;
+                }
                 Err(e) if !connected_once => {
                     let why = match e {
                         _ if unanswered => {
@@ -424,9 +453,7 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
                     break;
                 }
                 Err(_) => {
-                    let wait = [500_000, 1_000_000, 2_000_000];
-                    retry_at =
-                        micros(clock) + wait.get(tries as usize).copied().unwrap_or(5_000_000);
+                    retry_at = micros(clock) + back_off(tries);
                     tries += 1;
                 }
             }
@@ -445,6 +472,14 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
         std::thread::sleep(Duration::from_millis(20));
     }
     drop(tcp);
+}
+
+/// How long to wait before calling again, in microseconds.
+fn back_off(tries: u32) -> i64 {
+    [500_000, 1_000_000, 2_000_000]
+        .get(tries as usize)
+        .copied()
+        .unwrap_or(5_000_000)
 }
 
 /// Looks for the phone. `Wait` when there is none to call yet.
