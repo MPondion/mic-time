@@ -41,6 +41,8 @@ body {
   color: var(--text);
   font-size: 0.8125rem;
   line-height: 1.45;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
   user-select: none;
   cursor: default;
 }
@@ -188,6 +190,20 @@ button {
 .ring.off button {
   background: var(--well);
   color: var(--muted);
+}
+
+/* Fine-tune has to fit a 1080p screen at 125%, so the dial makes room. */
+.panel:has(.fold > [aria-expanded="true"]) {
+  gap: 16px;
+}
+
+.panel:has(.fold > [aria-expanded="true"]) .ring {
+  width: 120px;
+  height: 120px;
+}
+
+.panel:has(.fold > [aria-expanded="true"]) .ring button {
+  inset: 11px;
 }
 
 /* Delay and quality */
