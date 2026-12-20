@@ -170,7 +170,9 @@ Fault found and fixed: at twice the text size on a small screen, "It matches" br
 
 Not measured after the new look (paused by Liam): CPU, frames and memory on the A54. The audio floor found above (`mic-engine` plus `AAudio`, 15 to 18% of a core) is unchanged; Opus complexity can now be set (`Encoder::with_complexity`) but the phone still uses the default until it is measured.
 
-Not checked on a real phone yet: the new look on the A54 (font size, display size, dark mode), the opening animation's frame times, and a screen recording of it.
+On the A54 (debug build, made-up states): live, pairing, missing permissions and no PC yet, in dark and light, text at 1.3 and 2 times, and text at 2 times with the display size raised from 420 to 520. All laid out correctly: titles wrap, paired buttons stack at large text, the page scrolls when it is taller than the screen. Settings put back afterwards.
+
+Not checked on a real phone yet: the opening animation's frame times and a screen recording of it; the app being killed by the system while waiting (Review Focus 5); other phones and Android versions.
 
 ### Desktop app, not tested yet
 
