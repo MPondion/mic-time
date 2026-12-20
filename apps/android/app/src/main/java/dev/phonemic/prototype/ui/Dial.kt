@@ -1,5 +1,6 @@
 package dev.phonemic.prototype.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,16 +36,24 @@ fun litSegments(level: Float): Int = (level.coerceIn(0f, 1f) * SEGMENTS + 0.5f).
  * inside the draw phase, so a changing level redraws the ring without recomposing anything.
  */
 @Composable
-fun Dial(word: String, live: Boolean, level: () -> Float, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun Dial(word: String, running: Boolean, live: Boolean, level: () -> Float, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
+    // Start fills the track along the arc and Stop empties it, 260 ms. Read only while drawing.
+    val armed = animateFloatAsState(if (running) 1f else 0f, LocalMotion.current.spec(260), label = "armed")
+    val track = p.muted.copy(alpha = 0.45f)
     Box(
         modifier.size(264.dp).drawBehind {
             val stroke = 12.dp.toPx()
             val inset = stroke / 2
             val lit = if (live) litSegments(level()) else 0
+            val filled = armed.value * SEGMENTS
             for (i in 0 until SEGMENTS) {
                 drawArc(
-                    color = if (i < lit) p.live else p.dialOff,
+                    color = when {
+                        i < lit -> p.live
+                        i < filled -> track
+                        else -> p.dialOff
+                    },
                     startAngle = 135f + i * STEP,
                     sweepAngle = STEP - GAP,
                     useCenter = false,

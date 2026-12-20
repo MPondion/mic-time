@@ -12,12 +12,24 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import dev.phonemic.prototype.ui.DEFAULT_MOTION
 import dev.phonemic.prototype.ui.Demo
+import dev.phonemic.prototype.ui.LocalMotion
+import dev.phonemic.prototype.ui.Mark
+import dev.phonemic.prototype.ui.Motion
+import dev.phonemic.prototype.ui.spec
 import dev.phonemic.prototype.ui.HomeActions
 import dev.phonemic.prototype.ui.HomeScreen
 import dev.phonemic.prototype.ui.HomeState
@@ -35,6 +47,7 @@ class MainActivity : ComponentActivity() {
     private var sheet by mutableStateOf(false)
     /** Saved PCs while the mic is off, read from storage. */
     private var stored by mutableStateOf(emptyList<PcRow>())
+    private var motion by mutableStateOf(DEFAULT_MOTION)
 
     /** Android 17 asks before an app may talk to devices on the Wi-Fi. */
     private val localNetwork = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -50,8 +63,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        motion = Motion.saved(this)
         val demo = intent.getStringExtra("demo")?.takeIf { debuggable }
-        setContent { MicTheme { if (demo != null) Demo(demo) else Live() } }
+        setContent {
+            MicTheme(motion = motion) {
+                var marked by rememberSaveable { mutableStateOf(motion == Motion.Off) }
+                if (!marked) Mark { marked = true } else if (demo != null) Demo(demo) else Live()
+            }
+        }
     }
 
     override fun onStart() {
@@ -109,11 +128,15 @@ class MainActivity : ComponentActivity() {
     private fun Live() {
         val running = MicService.running
         val now = running?.now
-        if (now != null && now.pairCode.isNotEmpty()) {
-            return PairingScreen(PairState(now.pairWith, now.pairCode, now.pairWaiting)) {
-                MicService.answerPairing(it)
-            }
+        val pairing = now?.takeIf { it.pairCode.isNotEmpty() }?.let { PairState(it.pairWith, it.pairCode, it.pairWaiting) }
+        Sliding(pairing) { pair ->
+            if (pair != null) PairingScreen(pair) { MicService.answerPairing(it) } else LiveHome(running)
         }
+    }
+
+    @Composable
+    private fun LiveHome(running: Running?) {
+        val now = running?.now
         val paired = running?.saved?.map { PcRow(it.name, it.fingerprint) } ?: stored
         val state = HomeState(
             phase = when {
@@ -135,10 +158,37 @@ class MainActivity : ComponentActivity() {
                 paired = paired,
                 fingerprint = state.fingerprint,
                 version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
+                motion = motion,
+                choose = ::choose,
                 forget = { row -> running?.saved?.firstOrNull { it.name == row.name && it.fingerprint == row.fingerprint }?.let(MicService::forget) },
                 close = { sheet = false },
             )
         }
+    }
+
+    private fun choose(m: Motion) {
+        motion = m
+        m.save(this)
+    }
+
+    /** The pairing screen slides in from the right, 240 ms, and out to the left after the answer. */
+    @Composable
+    private fun Sliding(pairing: PairState?, content: @Composable (PairState?) -> Unit) {
+        val m = LocalMotion.current
+        AnimatedContent(
+            targetState = pairing,
+            contentKey = { it?.code },
+            transitionSpec = {
+                if (m == Motion.Off) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (targetState != null) {
+                    slideInHorizontally(m.spec(240)) { it } togetherWith slideOutHorizontally(m.spec(240)) { -it / 3 }
+                } else {
+                    slideInHorizontally(m.spec(240)) { it / 3 } togetherWith slideOutHorizontally(m.spec(240)) { -it }
+                }
+            },
+            label = "pairing",
+        ) { content(it) }
     }
 
     @Composable
@@ -150,7 +200,7 @@ class MainActivity : ComponentActivity() {
             home != null -> HomeScreen(home, HomeActions(openSheet = { sheet = true })) { Demo.LEVEL }
         }
         if (sheet && home != null) {
-            SettingsSheet(home.paired, home.fingerprint, "demo", {}, { sheet = false })
+            SettingsSheet(home.paired, home.fingerprint, "demo", motion, ::choose, {}, { sheet = false })
         }
     }
 }

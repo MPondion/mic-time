@@ -1,5 +1,6 @@
 package dev.phonemic.prototype.ui
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -52,32 +60,34 @@ fun HomeScreen(s: HomeState, actions: HomeActions, level: () -> Float) {
     val w = words(s)
     val live = s.phase == Phase.Live
     val running = s.phase != Phase.Off
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { opened = true }
     Box(Modifier.fillMaxSize().background(p.surface)) {
         Column(
             Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
                 .padding(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().rise(0, opened), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.app_name), style = Type.brand, color = p.text, modifier = Modifier.weight(1f))
                 SettingsButton(stringResource(R.string.settings), actions.openSheet)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.rise(1, opened), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 StateLine(w.state, live)
-                Text(w.title, style = Type.title, color = p.text, modifier = Modifier.semantics { heading() })
-                if (w.body.isNotEmpty()) Text(w.body, style = Type.body, color = p.muted)
+                FadeText(w.title, Type.title, p.text, Modifier.semantics { heading() })
+                FadeText(w.body, Type.body, p.muted)
                 s.error?.let { Text(it, style = Type.body, color = p.live) }
             }
-            s.missing?.let { Missing(it, actions.openSettings) } ?: Controls(s, actions, level, running)
-            Footer(s)
+            s.missing?.let { Missing(it, actions.openSettings, opened) } ?: Controls(s, actions, level, running, opened)
+            Footer(s, opened)
         }
     }
 }
 
 @Composable
-private fun Missing(m: Missing, openSettings: () -> Unit) {
+private fun Missing(m: Missing, openSettings: () -> Unit, opened: Boolean) {
     val p = LocalPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.rise(2, opened), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (m.mic) Text(stringResource(R.string.missing_mic), style = Type.body, color = p.text)
         if (m.network) Text(stringResource(R.string.missing_network), style = Type.body, color = p.text)
         MicButton(stringResource(R.string.open_settings), openSettings, Modifier.fillMaxWidth(), main = true)
@@ -85,17 +95,18 @@ private fun Missing(m: Missing, openSettings: () -> Unit) {
 }
 
 @Composable
-private fun Controls(s: HomeState, a: HomeActions, level: () -> Float, running: Boolean) {
+private fun Controls(s: HomeState, a: HomeActions, level: () -> Float, running: Boolean, opened: Boolean) {
     val noPc = s.paired.isEmpty() && s.phase != Phase.Live && s.phase != Phase.Muted
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().rise(2, opened), contentAlignment = Alignment.Center) {
         Dial(
             word = stringResource(if (running) R.string.stop else R.string.start),
+            running = running,
             live = s.phase == Phase.Live,
             level = level,
             onClick = if (running) a.stop else a.start,
         )
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.rise(3, opened), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         MicButton(
             stringResource(if (s.phase == Phase.Muted) R.string.unmute else R.string.mute),
             a.mute,
@@ -112,9 +123,9 @@ private fun Controls(s: HomeState, a: HomeActions, level: () -> Float, running: 
 }
 
 @Composable
-private fun Footer(s: HomeState) {
+private fun Footer(s: HomeState, opened: Boolean) {
     val p = LocalPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.rise(4, opened), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
         s.paired.firstOrNull()?.let { pc ->
             Row(Modifier.fillMaxWidth()) {
@@ -126,5 +137,18 @@ private fun Footer(s: HomeState) {
         else stringResource(R.string.footer, s.fingerprint)
         val off = if (s.phase == Phase.Off && s.paired.isNotEmpty()) " " + stringResource(R.string.footer_off) else ""
         Text(who + off, style = Type.small, color = p.muted)
+    }
+}
+
+/** Text that cross-fades to new words in 160 ms; with motion off it just changes. Empty shows nothing. */
+@Composable
+private fun FadeText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    val m = LocalMotion.current
+    if (m == Motion.Off) {
+        if (text.isNotEmpty()) Text(text, style = style, color = color, modifier = modifier)
+        return
+    }
+    Crossfade(text, animationSpec = m.spec(160), label = "words") {
+        if (it.isNotEmpty()) Text(it, style = style, color = color, modifier = modifier)
     }
 }

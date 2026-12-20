@@ -15,11 +15,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.phonemic.prototype.R
 
 @Composable
-fun SettingsContent(paired: List<PcRow>, fingerprint: String, version: String, forget: (PcRow) -> Unit) {
+fun SettingsContent(
+    paired: List<PcRow>,
+    fingerprint: String,
+    version: String,
+    motion: Motion,
+    choose: (Motion) -> Unit,
+    forget: (PcRow) -> Unit,
+) {
     val p = LocalPalette.current
     Column(
         Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()
@@ -27,6 +36,18 @@ fun SettingsContent(paired: List<PcRow>, fingerprint: String, version: String, f
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(stringResource(R.string.settings), style = Type.title, color = p.text)
+        Text(stringResource(R.string.sheet_motion), style = Type.state, color = p.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (m in Motion.entries) {
+                MicButton(
+                    stringResource(motionName(m)),
+                    { choose(m) },
+                    Modifier.weight(1f).semantics { selected = m == motion },
+                    main = m == motion,
+                    pad = 4.dp,
+                )
+            }
+        }
         Text(stringResource(R.string.sheet_pcs), style = Type.state, color = p.muted)
         if (paired.isEmpty()) Text(stringResource(R.string.sheet_none), style = Type.body, color = p.text)
         for (pc in paired) {
@@ -48,9 +69,24 @@ fun SettingsContent(paired: List<PcRow>, fingerprint: String, version: String, f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsSheet(paired: List<PcRow>, fingerprint: String, version: String, forget: (PcRow) -> Unit, close: () -> Unit) {
+fun SettingsSheet(
+    paired: List<PcRow>,
+    fingerprint: String,
+    version: String,
+    motion: Motion,
+    choose: (Motion) -> Unit,
+    forget: (PcRow) -> Unit,
+    close: () -> Unit,
+) {
     val p = LocalPalette.current
     ModalBottomSheet(onDismissRequest = close, containerColor = p.raised) {
-        SettingsContent(paired, fingerprint, version, forget)
+        SettingsContent(paired, fingerprint, version, motion, choose, forget)
     }
+}
+
+private fun motionName(m: Motion) = when (m) {
+    Motion.Off -> R.string.motion_off
+    Motion.Fast -> R.string.motion_fast
+    Motion.Normal -> R.string.motion_normal
+    Motion.Slow -> R.string.motion_slow
 }

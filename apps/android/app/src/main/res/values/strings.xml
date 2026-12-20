@@ -42,6 +42,11 @@
     <string name="pair_no">It doesn\'t</string>
     <string name="pair_confirm">Now confirm the same code on %1$s.</string>
 
+    <string name="sheet_motion">Animations</string>
+    <string name="motion_off">Off</string>
+    <string name="motion_fast">Fast</string>
+    <string name="motion_normal">Normal</string>
+    <string name="motion_slow">Slow</string>
     <string name="sheet_pcs">Paired PCs</string>
     <string name="sheet_none">No PC paired yet.</string>
     <string name="forget">Forget</string>

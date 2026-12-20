@@ -69,7 +69,7 @@ object Type {
 }
 
 @Composable
-fun MicTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun MicTheme(dark: Boolean = isSystemInDarkTheme(), motion: Motion = DEFAULT_MOTION, content: @Composable () -> Unit) {
     val p = if (dark) DarkPalette else LightPalette
     val base = if (dark) darkColorScheme() else lightColorScheme()
     val colors = base.copy(
@@ -77,7 +77,7 @@ fun MicTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> U
         surface = p.surface, onSurface = p.text, surfaceContainerLow = p.raised,
         surfaceContainer = p.raised, onSurfaceVariant = p.muted, outline = p.line, error = p.live,
     )
-    CompositionLocalProvider(LocalPalette provides p) {
+    CompositionLocalProvider(LocalPalette provides p, LocalMotion provides motion) {
         MaterialTheme(colorScheme = colors, typography = Typography(bodyLarge = Type.body), content = content)
     }
 }

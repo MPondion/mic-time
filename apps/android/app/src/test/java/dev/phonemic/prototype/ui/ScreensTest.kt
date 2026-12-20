@@ -9,6 +9,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -95,6 +99,39 @@ class ScreensTest {
         tester.emulateSavedInstanceStateRestore()
         shows("Now confirm the same code on MY-PC.")
         rule.onNodeWithText("It matches").assertDoesNotExist()
+    }
+
+    private fun stateChange(motion: Motion) {
+        rule.mainClock.autoAdvance = false
+        var state by mutableStateOf(HomeState(Phase.Waiting, paired = pc))
+        rule.setContent { MicTheme(dark = false, motion = motion) { HomeScreen(state, HomeActions(), level = { 0f }) } }
+        rule.mainClock.advanceTimeBy(5_000)
+        rule.runOnUiThread {
+            state = HomeState(Phase.Live, pc = "MY-PC", paired = pc)
+            Snapshot.sendApplyNotifications()
+        }
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeByFrame()
+    }
+
+    @Test fun state_change_with_motion_off_is_instant() {
+        stateChange(Motion.Off)
+        rule.onNodeWithText("Waiting for your PC").assertDoesNotExist()
+        rule.onNodeWithText("Live on MY-PC").assertExists()
+    }
+
+    @Test fun state_change_with_normal_motion_cross_fades() {
+        stateChange(Motion.Normal)
+        rule.onNodeWithText("Waiting for your PC").assertExists()
+        rule.mainClock.advanceTimeBy(400)
+        rule.onNodeWithText("Waiting for your PC").assertDoesNotExist()
+    }
+
+    @Test fun settings_sheet_changes_animation_speed() {
+        var chosen: Motion? = null
+        rule.setContent { MicTheme(dark = false) { SettingsContent(pc, "B3-70", "0.1", Motion.Normal, { chosen = it }) {} } }
+        rule.onNodeWithText("Slow").performClick()
+        assertEquals(Motion.Slow, chosen)
     }
 
     @Test fun every_button_is_at_least_48dp() {

@@ -1,5 +1,6 @@
 package dev.phonemic.prototype.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,7 +36,7 @@ private val Shape = RoundedCornerShape(14.dp)
 
 /** The 52 dp button. `main` is filled with the text colour; the other is raised with a hairline. */
 @Composable
-fun MicButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, main: Boolean = false, enabled: Boolean = true) {
+fun MicButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, main: Boolean = false, enabled: Boolean = true, pad: Dp = 16.dp) {
     val p = LocalPalette.current
     val fill = if (main) p.text else p.raised
     val ink = when {
@@ -48,7 +51,7 @@ fun MicButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
             .background(fill)
             .then(if (main) Modifier else Modifier.border(BorderStroke(1.dp, p.line), Shape))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = pad, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = Type.button, color = ink, textAlign = TextAlign.Center)
@@ -59,9 +62,10 @@ fun MicButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 @Composable
 fun StateLine(word: String, live: Boolean) {
     val p = LocalPalette.current
+    val color by animateColorAsState(if (live) p.live else p.muted, LocalMotion.current.spec(200), label = "dot")
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(if (live) p.live else p.muted))
-        Text(word, style = Type.state, color = if (live) p.live else p.muted, modifier = Modifier.padding(start = 8.dp))
+        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).drawBehind { drawRect(color) })
+        Text(word, style = Type.state, color = color, modifier = Modifier.padding(start = 8.dp))
     }
 }
 
