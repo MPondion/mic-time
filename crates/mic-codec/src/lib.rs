@@ -38,6 +38,16 @@ pub struct Encoder {
 
 impl Encoder {
     pub fn new(quality: Quality, frame: FrameLen) -> Result<Self, ErrorCode> {
+        Self::with_complexity(quality, frame, 10)
+    }
+
+    /// Like `new`, with Opus's computational complexity (0 to 10, default 10).
+    /// Lower costs less CPU for slightly lower quality at the same size.
+    pub fn with_complexity(
+        quality: Quality,
+        frame: FrameLen,
+        complexity: u8,
+    ) -> Result<Self, ErrorCode> {
         let opus = if quality.codec() == Codec::Opus {
             let mut e =
                 opusic_c::Encoder::new(Channels::Mono, SampleRate::Hz48000, Application::LowDelay)?;
@@ -45,6 +55,7 @@ impl Encoder {
             e.set_bitrate(Bitrate::Value(rate))?;
             e.set_bandwidth(bandwidth)?;
             e.set_signal(Signal::Voice)?;
+            e.set_complexity(complexity)?;
             Some(e)
         } else {
             None
@@ -165,6 +176,47 @@ mod tests {
                 let err = tone_error(q, f, 440.0);
                 assert!(err < 0.02, "{q:?} {f:?}: error {err}");
             }
+        }
+    }
+
+    /// Encodes 100 frames of a voice-like mix and returns (total bytes, error).
+    fn sized_round_trip(mut e: Encoder) -> (usize, f32) {
+        let mut d = Decoder::new().unwrap();
+        let input: Vec<f32> = (0..48_000)
+            .map(|i| {
+                let t = i as f32 / 48_000.0;
+                ((t * 220.0 * std::f32::consts::TAU).sin() * 0.3
+                    + (t * 1_330.0 * std::f32::consts::TAU).sin() * 0.1)
+                    * (1.0 + (t * 3.0 * std::f32::consts::TAU).sin()) / 2.0
+            })
+            .collect();
+        let (mut total, mut output, mut bytes) = (0, Vec::new(), [0; MAX_AUDIO]);
+        for f in input.chunks_exact(480) {
+            let len = e.encode(f, &mut bytes).unwrap();
+            total += len;
+            let mut out = vec![0.0; 480];
+            assert!(d.decode(Codec::Opus, &bytes[..len], &mut out));
+            output.extend(out);
+        }
+        let err = (0..400)
+            .map(|shift| {
+                let pairs = input[10_000..30_000].iter().zip(&output[10_000 + shift..]);
+                (pairs.map(|(a, b)| (a - b).powi(2)).sum::<f32>() / 20_000.0).sqrt()
+            })
+            .fold(f32::MAX, f32::min);
+        (total, err)
+    }
+
+    #[test]
+    fn lower_complexity_still_decodes_at_the_same_size() {
+        let (base, _) = sized_round_trip(Encoder::new(Quality::Balanced, FrameLen::Ms10).unwrap());
+        for c in [5, 8] {
+            let mut e = Encoder::with_complexity(Quality::Balanced, FrameLen::Ms10, c).unwrap();
+            assert_eq!(e.opus.as_mut().unwrap().get_complexity().unwrap(), c);
+            let (size, err) = sized_round_trip(e);
+            assert!(err < 0.03, "complexity {c}: error {err}");
+            let ratio = size as f32 / base as f32;
+            assert!((0.9..=1.1).contains(&ratio), "complexity {c}: size ratio {ratio}");
         }
     }
 
