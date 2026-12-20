@@ -29,6 +29,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     // Needed by the generated Kotlin bindings (Apache-2.0 or LGPL-2.1).
     implementation("net.java.dev.jna:jna:5.19.1@aar")
+    testImplementation("junit:junit:4.13.2")
 }
 
 /** Builds the Rust engine for the phone and generates its Kotlin side. */

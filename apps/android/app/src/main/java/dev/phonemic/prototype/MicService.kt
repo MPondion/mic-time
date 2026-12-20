@@ -8,6 +8,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkRequest
 import android.graphics.drawable.Icon
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -18,6 +22,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.net.Inet4Address
@@ -47,6 +52,18 @@ class MicService : Service() {
             private set
         var startError by mutableStateOf<String?>(null)
             private set
+
+        /** Loudest sound since the last look, 0 to 1. Polled only while seen and live. */
+        var level by mutableFloatStateOf(0f)
+            private set
+
+        /** The screen is on and showing the app. Set by the activity. */
+        var visible = false
+            set(value) {
+                if (field == value) return
+                field = value
+                instance?.reschedule()
+            }
 
         fun start(context: Context) {
             context.startForegroundService(intent(context, START))
@@ -79,6 +96,10 @@ class MicService : Service() {
     private var mic: PhoneMic? = null
     private var shown: Triple<Boolean, Boolean, String>? = null
     private var saved: List<SavedPc> = emptyList()
+    private var seen: ULong? = null
+    private var fingerprint = ""
+    private var addresses: List<String> = emptyList()
+    private var watching: ConnectivityManager.NetworkCallback? = null
     private var announced: NsdManager.RegistrationListener? = null
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var wifi: WifiManager.WifiLock
@@ -86,8 +107,30 @@ class MicService : Service() {
     private val refresh = object : Runnable {
         override fun run() {
             update()
-            main.postDelayed(this, 150)
+            main.postDelayed(this, Refresh.stateEveryMs(visible))
         }
+    }
+
+    private val meter = object : Runnable {
+        override fun run() {
+            val every = Refresh.levelEveryMs(visible, running?.now?.live == true)
+            val mic = mic
+            if (every == null || mic == null) {
+                level = 0f
+                return
+            }
+            level = mic.level()
+            main.postDelayed(this, every)
+        }
+    }
+
+    /** Starts over with the timing for what is seen now, and catches up at once. */
+    private fun reschedule() {
+        main.removeCallbacks(refresh)
+        main.removeCallbacks(meter)
+        if (mic == null) return
+        main.post(refresh)
+        main.post(meter)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -133,8 +176,10 @@ class MicService : Service() {
                 ?: android.os.Build.MODEL
             val started = PhoneMic.start(Vault.identity(this), name, saved)
             mic = started
-            announce(name, started.fingerprint())
-            main.post(refresh)
+            fingerprint = started.fingerprint()
+            announce(name, fingerprint)
+            watchNetworks()
+            reschedule()
         } catch (e: Exception) {
             startError = e.message ?: "Could not start"
             stopSelf()
@@ -143,13 +188,18 @@ class MicService : Service() {
 
     private fun update() {
         val mic = mic ?: return
+        val changes = mic.changes()
+        if (changes == seen) return
+        seen = changes
         val now = mic.snapshot()
         val pcs = mic.savedPcs()
         if (pcs.map { it.key.toList() } != saved.map { it.key.toList() }) {
             saved = pcs
             Vault.savePcs(this, pcs)
         }
-        running = Running(localAddresses(), now, pcs, mic.fingerprint())
+        val wasLive = running?.now?.live == true
+        running = Running(addresses, now, pcs, fingerprint)
+        if (now.live != wasLive) reschedule()
         val state = Triple(now.live, now.muted, now.peer)
         if (state == shown) return
         shown = state
@@ -161,6 +211,29 @@ class MicService : Service() {
         }
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION, notification(now.live, now.muted, now.peer))
+    }
+
+    /** The address shown changes only when the network does, so it is not listed on every look. */
+    private fun watchNetworks() {
+        addresses = localAddresses()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) = changed()
+            override fun onLost(network: Network) = changed()
+            private fun changed() {
+                main.post {
+                    val now = localAddresses()
+                    if (now == addresses) return@post
+                    addresses = now
+                    running = running?.copy(addresses = now)
+                }
+            }
+        }
+        runCatching {
+            // Every network, not only the default: the Wi-Fi may not be the default one.
+            getSystemService(ConnectivityManager::class.java)
+                .registerNetworkCallback(NetworkRequest.Builder().build(), callback)
+            watching = callback
+        }
     }
 
     private fun release() {
@@ -197,6 +270,11 @@ class MicService : Service() {
         }
         announced = null
         main.removeCallbacks(refresh)
+        main.removeCallbacks(meter)
+        watching?.let { c ->
+            runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(c) }
+        }
+        watching = null
         mic?.stop()
         mic?.close()
         mic = null

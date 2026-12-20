@@ -56,6 +56,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        MicService.visible = true
+    }
+
+    override fun onStop() {
+        MicService.visible = false
+        super.onStop()
+    }
+
     private fun startIfAllowed() {
         val granted = { p: String -> checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED }
         refused = !granted(Manifest.permission.RECORD_AUDIO)
@@ -123,7 +133,7 @@ class MainActivity : ComponentActivity() {
             OutlinedButton(onClick = { MicService.openPairing() }) { Text("Pair a PC") }
         }
         LinearProgressIndicator(
-            progress = { now.peak.coerceIn(0f, 1f) },
+            progress = { MicService.level.coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
