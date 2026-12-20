@@ -423,6 +423,12 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
                     inner.set(State::Forgotten);
                     break;
                 }
+                // The person pressed Pair here first. Keep asking until the
+                // phone opens pairing; the code still has to be confirmed.
+                Err(mic_link::Error::Refused(Refusal::NotPaired)) if keep_trying && pairing => {
+                    inner.set(State::Retrying("on your phone, tap Pair a PC".into()));
+                    retry_at = micros(clock) + 2_000_000;
+                }
                 Err(e @ (mic_link::Error::Io(_) | mic_link::Error::Refused(Refusal::Busy)))
                     if keep_trying && !connected_once && !unanswered =>
                 {

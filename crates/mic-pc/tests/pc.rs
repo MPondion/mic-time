@@ -439,3 +439,29 @@ fn a_phone_that_forgot_this_pc_is_not_called_in_a_loop() {
     pc.stop();
     phone.stop();
 }
+
+#[test]
+fn pairing_started_on_the_pc_first_waits_for_the_phone() {
+    let _turn = setup();
+    let phone = Phone::start(&Identity::generate(), false, 0);
+    let pc = Pc::start(Config {
+        may_pair: true,
+        ..patient(phone.at())
+    })
+    .unwrap();
+    let mut seen = vec![];
+    let s = wait_for(&pc, Duration::from_secs(5), &mut seen, |s| {
+        matches!(s.state, State::Retrying(_) | State::Failed(_))
+    });
+    let State::Retrying(why) = s.state else {
+        panic!("gave up: {seen:?}")
+    };
+    assert!(why.contains("Pair a PC"), "{why}");
+    // Nothing is paired until the phone's own button is pressed.
+    phone.door.open_pairing();
+    wait_for(&pc, Duration::from_secs(5), &mut seen, |s| {
+        matches!(s.state, State::Pairing { .. })
+    });
+    pc.stop();
+    phone.stop();
+}

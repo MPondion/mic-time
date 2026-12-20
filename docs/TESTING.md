@@ -136,9 +136,24 @@ The engine process alone is 38 MB (budget 60). Within every budget.
 - Fixed: the dial stayed lit when silence was announced once (test).
 - Fixed: a waiting ring animated in CSS used about 10% of a core; it now moves in steps.
 
+### With the Galaxy A54, 2026-12-20
+
+Paired with the code and live over Wi-Fi: encrypted, delay shown as 87 ms, no samples dropped on the phone. Measured every 30 s for 5 minutes with the phone screen on and 5 with it off, the phone app open in front. Per-thread figures from `/proc` over adb, share of one core:
+
+| | Phone total | App main thread | `mic-engine` | `AAudio` | PC engine | PC WebView |
+|---|---|---|---|---|---|---|
+| Screen on | 33 to 43% | 11 to 17% | 9 to 12% | 8 to 9% | 1.8 to 3.3% | 0 to 5.7% (panel open, then closed) |
+| Screen off | 34 to 50% | 11 to 18% | 13 to 20% | 9 to 12% | 2.1 to 3.4% | about 0 |
+
+The app's main thread does as much with the screen off as on, so it is not drawing: it is the status refresh every 150 ms. Shares rise with the screen off, most likely because the CPU runs slower then, so the same work takes a larger share. The installed app is the debug build. PC memory stayed at 36 to 37 MB.
+
+Fault found and fixed: pressing Pair on the PC before Pair a PC on the phone made the PC stop for good. It now waits and says "On your phone, tap Pair a PC" (test).
+
+Not done: a real Discord or WhatsApp call, and unplugging the output while live.
+
 ### Desktop app, not tested yet
 
-- The real phone, and a real Discord or WhatsApp call
+- A real Discord or WhatsApp call
 - The output device unplugged while live
 - Windows 10; real display scaling other than 125%; more than one monitor; Windows' own High Contrast themes
 - Starting with Windows, after a real restart
