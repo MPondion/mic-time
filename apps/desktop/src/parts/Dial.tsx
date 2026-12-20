@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Host } from "../ipc";
+import { over, time } from "../motion";
 import { Mic } from "./icons";
 
 const SEGMENTS = 30;
@@ -15,25 +16,35 @@ type Props = { host: Host; live: boolean; muted: boolean; hint: string };
 
 export function Dial({ host, live, muted, hint }: Props) {
   const ring = useRef<HTMLDivElement>(null);
+  const shown = useRef(0);
 
   // Straight to the element: twenty React renders a second would cost more
   // than the drawing.
   useEffect(() => {
-    if (!live) return;
-    let shown = 0;
     const draw = (n: number) => {
-      if (n === shown) return;
-      shown = n;
+      if (n === shown.current) return;
+      shown.current = n;
       ring.current?.style.setProperty("--level", `${n * 9}deg`);
     };
+    if (!live) {
+      const from = shown.current;
+      return over(time(180), (part) => draw(Math.round(from * (1 - part))));
+    }
+    // Going live, the dial sweeps up to the voice, never past it.
+    let [cap, heard] = [SEGMENTS, 0];
+    const settle = over(time(350), (part) => {
+      cap = Math.round(SEGMENTS * part);
+      draw(Math.min(heard, cap));
+    });
     const stop = host.onLevel((level) => {
       // Up at once, down a few segments at a time, so it can be read.
       // Silence is said only once, so it has to empty the dial by itself.
-      draw(level > 0 ? Math.max(segments(level), shown - 3) : 0);
+      heard = level > 0 ? Math.max(segments(level), shown.current - 3) : 0;
+      draw(Math.min(heard, cap));
     });
     return () => {
       stop();
-      draw(0);
+      settle();
     };
   }, [host, live]);
 

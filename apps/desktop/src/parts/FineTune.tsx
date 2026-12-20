@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import type { Host } from "../ipc";
 import type { Effects } from "../view";
+import { fold, over, time } from "../motion";
 import { Chevron } from "./icons";
 import { Switch } from "./Switch";
 
@@ -18,11 +19,20 @@ type SliderProps = {
 function Slider(p: SliderProps) {
   const [mine, setMine] = useState(p.value);
   const touched = useRef(0);
+  const last = useRef(mine);
+  last.current = mine;
   // The engine echoes every step back a little late. While the person is
   // dragging, those echoes must not pull the slider away.
   useEffect(() => {
     const wait = touched.current + 400 - Date.now();
-    if (wait <= 0) return setMine(p.value);
+    // Another sound was picked: glide to its setting.
+    if (wait <= 0) {
+      const from = last.current;
+      const steps = (p.value - from) / p.step;
+      return over(time(220), (part) =>
+        setMine(from + Math.round(steps * (1 - (1 - part) ** 3)) * p.step),
+      );
+    }
     const timer = setTimeout(() => setMine(p.value), wait);
     return () => clearTimeout(timer);
   }, [p.value]);
@@ -57,12 +67,22 @@ const GATE_OFF = -80;
 
 export function FineTune({ host, effects }: { host: Host; effects: Effects }) {
   const [open, setOpen] = useState(false);
+  const moving = useRef(false);
+  const toggle = async (e: MouseEvent<HTMLElement>) => {
+    if (moving.current) return;
+    moving.current = true;
+    const panel = e.currentTarget.closest<HTMLElement>(".panel")!;
+    await fold(panel, !open, setOpen, (height) =>
+      void host.send("fit", { height }),
+    );
+    moving.current = false;
+  };
   const set = (name: string) => (value: number | string) =>
     void host.send("set_effect", { name, value: String(value) });
   const raw = effects.bypass;
   return (
     <section className="fold">
-      <button aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button aria-expanded={open} onClick={toggle}>
         Fine-tune
         <Chevron />
       </button>

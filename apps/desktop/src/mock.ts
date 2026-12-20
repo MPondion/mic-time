@@ -70,7 +70,10 @@ export function mockView(name: string): View {
   };
 }
 
-export function mockHost(name: string): Host {
+/** `jump` goes to another screen, as the engine would. */
+export function mockHost(
+  name: string,
+): Host & { jump: (name: string) => void } {
   let view = mockView(name);
   const listeners = new Set<(v: View) => void>();
   const change = (part: Partial<View>) => {
@@ -86,7 +89,12 @@ export function mockHost(name: string): Host {
     set_preset: (a: { name: string }) =>
       change({
         preset: a.name,
-        effects: { ...view.effects, bypass: a.name === "raw" },
+        effects: {
+          ...view.effects,
+          noise: { gaming: 100, recording: 40 }[a.name] ?? 80,
+          gateDb: a.name === "gaming" ? -50 : null,
+          bypass: a.name === "raw",
+        },
       }),
     set_effect: (a: { name: string; value: string }) => {
       const n = Number(a.value);
@@ -108,6 +116,7 @@ export function mockHost(name: string): Host {
       change(mockView(a.matches ? "live" : "noPhone")),
   };
   return {
+    jump: (to) => change(mockView(to)),
     onView(cb) {
       listeners.add(cb);
       return () => listeners.delete(cb);
@@ -117,7 +126,7 @@ export function mockHost(name: string): Host {
       const timer = setInterval(() => {
         level = Math.max(0.02, Math.min(0.9, level + (Math.random() - 0.5) * 0.3));
         cb(view.screen.kind === "live" && !view.muted ? level : 0);
-      }, 33);
+      }, 50);
       return () => clearInterval(timer);
     },
     send: async (command, args) =>

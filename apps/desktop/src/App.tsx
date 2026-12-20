@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Host } from "./ipc";
+import { arrive, HELLO, time } from "./motion";
 import { Choice } from "./parts/Choice";
 import { Dial } from "./parts/Dial";
 import { FineTune } from "./parts/FineTune";
-import { Close, Sliders } from "./parts/icons";
+import { Close, Mic, Sliders } from "./parts/icons";
 import { capital, Message } from "./parts/Message";
 import { OutputPicker } from "./parts/OutputPicker";
 import { Settings } from "./parts/Settings";
@@ -104,6 +105,7 @@ function PlayingInto({ view, onChange }: { view: View; onChange: () => void }) {
 export function App({ host }: { host: Host }) {
   const [view, setView] = useState<View | null>(null);
   const [page, setPage] = useState<"main" | "settings" | "output">("main");
+  const [hello, setHello] = useState(() => time(1) > 0);
   const panel = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -146,15 +148,39 @@ export function App({ host }: { host: Host }) {
     return () => watch.disconnect();
   }, [host, ready]);
 
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const el = panel.current!;
+    const seen = () => {
+      // Emptied while hidden, so the old picture does not flash on opening.
+      if (document.hidden) el.dataset.away = "";
+      else arrive(el);
+    };
+    arrive(el, HELLO);
+    const bye = setTimeout(() => setHello(false), time(HELLO + 200));
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      clearTimeout(bye);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [ready]);
+
   if (!view) return null;
   const { screen } = view;
   const live = screen.kind === "live" && !view.muted;
   const connected =
     ["live", "phoneMuted", "micFailed"].includes(screen.kind);
   const shown = urgent ? "main" : page;
+  // A new key is a new screen, which fades in. Muting on the phone is not one.
+  const scene = screen.kind === "phoneMuted" ? "live" : screen.kind;
 
   return (
     <main className="panel" ref={panel}>
+      {hello && (
+        <div className="hello" aria-hidden>
+          <Mic slashed={false} />
+        </div>
+      )}
       <header className="head">
         <div className="who">
           <h1>{shown === "settings" ? "Settings" : "Mic it"}</h1>
@@ -178,6 +204,7 @@ export function App({ host }: { host: Host }) {
         )}
       </header>
 
+      <div key={shown} className={shown === "main" ? "page back" : "page"}>
       {shown === "settings" && (
         <Settings
           host={host}
@@ -198,6 +225,7 @@ export function App({ host }: { host: Host }) {
       )}
       {shown === "main" && (
         <>
+          <div key={scene} className="scene">
           {screen.kind === "chooseOutput" ? (
             <OutputPicker
               key={screen.missing}
@@ -209,11 +237,13 @@ export function App({ host }: { host: Host }) {
           ) : (
             <Message host={host} screen={screen} />
           )}
+          </div>
           {screen.kind !== "pairing" && (
             <PlayingInto view={view} onChange={() => setPage("output")} />
           )}
         </>
       )}
+      </div>
     </main>
   );
 }

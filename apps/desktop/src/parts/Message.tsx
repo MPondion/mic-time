@@ -20,13 +20,13 @@ export function Message({ host, screen }: { host: Host; screen: Screen }) {
       );
     case "searching":
       return (
-        <Notice title="Looking for your phone">
+        <Notice title="Looking for your phone" waiting>
           <p>Press Start in the phone app. Both need the same Wi-Fi.</p>
         </Notice>
       );
     case "calling":
       return (
-        <Notice title="Calling your phone">
+        <Notice title="Calling your phone" waiting>
           <p>This takes a moment.</p>
         </Notice>
       );
@@ -73,13 +73,13 @@ export function Message({ host, screen }: { host: Host; screen: Screen }) {
       );
     case "lost":
       return (
-        <Notice title="Lost the phone">
+        <Notice title="Lost the phone" waiting>
           <p>Calling it again.</p>
         </Notice>
       );
     case "retrying":
       return (
-        <Notice title="Trying again">
+        <Notice title="Trying again" waiting>
           <p>{capital(screen.why)}.</p>
         </Notice>
       );

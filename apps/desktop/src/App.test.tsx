@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import type { Host } from "./ipc";
 import { mockHost } from "./mock";
+import { motion, setMotion } from "./motion";
 import { segments } from "./parts/Dial";
 
 afterEach(cleanup);
@@ -162,6 +163,50 @@ test("the dial empties when silence is said once", async () => {
   level(1);
   level(0);
   expect(ring.style.getPropertyValue("--level")).toBe("0deg");
+});
+
+test("animations can be turned off, and that is remembered", async () => {
+  show("live");
+  await userEvent.click(await button("Settings"));
+  await userEvent.click(await button("Off"));
+  expect(document.documentElement.style.getPropertyValue("--speed")).toBe("0");
+  expect(motion()).toBe("off");
+  await userEvent.click(await button("Slow"));
+  expect(document.documentElement.style.getPropertyValue("--speed")).toBe("1.5");
+});
+
+test("without a choice, Windows decides whether things move", () => {
+  localStorage.clear();
+  expect(motion()).toBe("normal");
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  expect(motion()).toBe("off");
+  setMotion("fast");
+  expect(motion()).toBe("fast");
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+test("the panel is empty while hidden and back when shown", async () => {
+  show("live");
+  await button("Mute");
+  const panel = document.querySelector<HTMLElement>(".panel")!;
+  const hide = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect("away" in panel.dataset).toBe(true);
+  hide.mockReturnValue(false);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect("away" in panel.dataset).toBe(false);
+  hide.mockRestore();
+});
+
+test("picking another sound moves the sliders to its settings", async () => {
+  show("live");
+  await userEvent.click(await button("Fine-tune"));
+  await userEvent.click(await button("Gaming"));
+  const noise = await screen.findByRole<HTMLInputElement>("slider", {
+    name: /Background noise/,
+  });
+  await waitFor(() => expect(noise.value).toBe("100"));
 });
 
 test("Escape hides the panel", async () => {

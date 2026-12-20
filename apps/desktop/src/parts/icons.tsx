@@ -9,10 +9,10 @@ const line = {
 
 export const Mic = ({ slashed }: { slashed: boolean }) => (
   <svg {...line} width="40" height="40" strokeWidth="1.6">
-    <rect x="9" y="3" width="6" height="11" rx="3" />
-    <path d="M5 11a7 7 0 0 0 14 0" />
-    <path d="M12 18v3" />
-    {slashed && <path d="M4 4l16 16" />}
+    <rect x="9" y="3" width="6" height="11" rx="3" pathLength="1" />
+    <path d="M5 11a7 7 0 0 0 14 0" pathLength="1" />
+    <path d="M12 18v3" pathLength="1" />
+    <path className={slashed ? "slash" : "slash none"} d="M4 4l16 16" pathLength="1" />
   </svg>
 );
 

@@ -63,12 +63,268 @@ button {
   outline-offset: 2px;
 }
 
-.panel {
+/* The panel stands on the bottom edge, by the tray, whatever its height. */
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+#root {
+  margin-top: auto;
+}
+
+.panel,
+.page,
+.scene {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 20px;
   min-width: 0;
+}
+
+.panel {
+  position: relative;
+  padding: 20px;
+}
+
+/* Motion. --speed scales all of it: 0 is off. See motion.ts. */
+
+:root {
+  --speed: 1;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --quick: calc(100ms * var(--speed));
+  --slide: calc(160ms * var(--speed));
+  --turn: calc(180ms * var(--speed));
+}
+
+.page {
+  --from: 24px;
+}
+
+/* Each part comes in just after the one above it. */
+.page > :not(.scene) {
+  animation: page var(--turn) var(--ease) backwards;
+}
+
+.scene > * {
+  animation: rise var(--turn) var(--ease) backwards;
+}
+
+:is(.page, .scene) > :nth-child(2) {
+  animation-delay: calc(30ms * var(--speed));
+}
+
+:is(.page, .scene) > :nth-child(3) {
+  animation-delay: calc(60ms * var(--speed));
+}
+
+:is(.page, .scene) > :nth-child(n + 4) {
+  animation-delay: calc(90ms * var(--speed));
+}
+
+.devices li {
+  animation: rise var(--turn) var(--ease) backwards;
+}
+
+.devices li:nth-child(2) {
+  animation-delay: calc(40ms * var(--speed));
+}
+
+.devices li:nth-child(n + 3) {
+  animation-delay: calc(80ms * var(--speed));
+}
+
+.note {
+  animation: fade var(--turn);
+}
+
+/* The code is uncovered from its first digit to its last. */
+.code {
+  animation: uncover calc(420ms * var(--speed)) var(--ease) backwards;
+}
+
+/* Once, when the voice starts going out. */
+.pill.on::before {
+  animation: ping calc(500ms * var(--speed)) var(--ease);
+}
+
+[data-away] > * {
+  opacity: 0;
+}
+
+.page.back {
+  --from: -24px;
+}
+
+@keyframes page {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes uncover {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes ping {
+  from {
+    box-shadow: 0 0 0 0 var(--live);
+  }
+  to {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+
+/* Start-up: the microphone is drawn, its dial fills once, and both make way.
+   In plain ink: red is only for a live voice. */
+
+@property --sweep {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.hello {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: leave calc(110ms * var(--speed)) ease-in
+    calc(440ms * var(--speed)) both;
+}
+
+.hello > svg {
+  grid-area: 1 / 1;
+}
+
+.hello > svg > :not(.slash) {
+  stroke-dasharray: 1 2;
+  animation: draw calc(320ms * var(--speed)) var(--ease) both;
+}
+
+.hello > svg > :nth-child(2) {
+  animation-delay: calc(80ms * var(--speed));
+}
+
+.hello > svg > :nth-child(3) {
+  animation-delay: calc(200ms * var(--speed));
+}
+
+.hello::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -135deg,
+    var(--text) 0deg var(--sweep),
+    var(--dial) var(--sweep) 270deg,
+    transparent 270deg
+  );
+  mask:
+    repeating-conic-gradient(
+        from -135deg,
+        transparent 0deg 2.5deg,
+        #000 2.5deg 9deg
+      )
+      intersect,
+    radial-gradient(closest-side, transparent 85%, #000 87%);
+  animation: sweep calc(420ms * var(--speed)) var(--ease) both;
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1.2;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes sweep {
+  from {
+    --sweep: 0deg;
+  }
+  to {
+    --sweep: 270deg;
+  }
+}
+
+@keyframes leave {
+  to {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+
+/* Waiting for the phone. Only turns, so drawing it costs next to nothing, and
+   the page sleeps while the panel is hidden. */
+
+.seeking {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--dial) 0deg 270deg,
+    var(--text) 270deg 360deg
+  );
+  mask:
+    repeating-conic-gradient(transparent 0deg 8deg, #000 8deg 30deg) intersect,
+    radial-gradient(closest-side, transparent 76%, #000 80%);
+  animation: turn calc(1800ms * var(--speed)) linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+button,
+.pill::before,
+.switch::before {
+  transition:
+    background-color var(--quick),
+    border-color var(--quick),
+    color var(--quick),
+    transform var(--quick) var(--ease);
+}
+
+.button:active,
+.ring button:active {
+  transform: scale(0.98);
+}
+
+.slash {
+  stroke-dasharray: 1 2;
+  transition: stroke-dashoffset var(--turn) var(--ease);
+}
+
+.slash.none {
+  stroke-dashoffset: 1.2;
 }
 
 .quiet {
@@ -193,7 +449,8 @@ button {
 }
 
 /* Fine-tune has to fit a 1080p screen at 125%, so the dial makes room. */
-.panel:has(.fold > [aria-expanded="true"]) {
+.panel:has(.fold > [aria-expanded="true"]),
+.panel:has(.fold > [aria-expanded="true"]) :is(.page, .scene) {
   gap: 16px;
 }
 
@@ -203,7 +460,7 @@ button {
 }
 
 .panel:has(.fold > [aria-expanded="true"]) .ring button {
-  inset: 11px;
+  inset: 9.5px;
 }
 
 /* Delay and quality */
@@ -247,6 +504,7 @@ button {
 }
 
 .segments {
+  position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -257,7 +515,27 @@ button {
   background: var(--well);
 }
 
+.marker {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px - (var(--n) - 1) * 4px) / var(--n));
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--raised);
+  transform: translateX(calc(var(--at) * (100% + 4px)));
+  transition:
+    transform var(--slide) var(--ease),
+    opacity var(--slide);
+}
+
+.marker.none {
+  opacity: 0;
+}
+
 .segments button {
+  position: relative;
   min-height: 40px;
   padding: 0 4px;
   border: 1px solid transparent;
@@ -272,8 +550,6 @@ button {
 }
 
 .segments button[aria-pressed="true"] {
-  border-color: var(--edge);
-  background: var(--raised);
   color: var(--text);
 }
 
@@ -366,7 +642,7 @@ button {
 }
 
 .switch[aria-checked="true"]::before {
-  margin-left: auto;
+  transform: translateX(18px);
   background: var(--surface);
 }
 
@@ -514,6 +790,10 @@ button {
   .pill.on::before {
     forced-color-adjust: none;
     background: Highlight;
+  }
+
+  .marker {
+    display: none;
   }
 
   .segments button[aria-pressed="true"],

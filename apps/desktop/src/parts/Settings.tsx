@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Host } from "../ipc";
 import type { View } from "../view";
+import { type Motion, motion, setMotion } from "../motion";
 import { Choice } from "./Choice";
 import { Switch } from "./Switch";
 
@@ -14,6 +15,7 @@ type Props = { host: Host; view: View; onPair: () => void };
 
 export function Settings({ host, view, onPair }: Props) {
   const [phones, setPhones] = useState<string[]>([]);
+  const [moves, setMoves] = useState(motion);
   const [forgetting, setForgetting] = useState<string | null>(null);
   const load = useCallback(
     () => host.send("phones").then(setPhones, () => setPhones([])),
@@ -33,6 +35,20 @@ export function Settings({ host, view, onPair }: Props) {
         chosen={view.quality}
         note={`${qualityNotes[view.quality] ?? ""} Changing it reconnects the phone.`}
         onPick={(name) => void host.send("set_quality", { name })}
+      />
+      <Choice
+        label="Animations"
+        options={[
+          ["off", "Off"],
+          ["fast", "Fast"],
+          ["normal", "Normal"],
+          ["slow", "Slow"],
+        ]}
+        chosen={moves}
+        onPick={(name) => {
+          setMotion(name as Motion);
+          setMoves(name as Motion);
+        }}
       />
       <div className="section">
         <Switch
