@@ -130,7 +130,14 @@ impl Controller {
         let m = &mut *guard;
         let s = m.pc.as_ref().map(Pc::snapshot);
         let level = s.as_ref().map_or(0.0, |s| s.level);
-        if m.pairing && s.as_ref().is_some_and(|s| s.state == State::Live) {
+        // Any of these means it connected, muted or not.
+        let connected = s.as_ref().is_some_and(|s| {
+            matches!(
+                s.state,
+                State::Live | State::PhoneMuted | State::MicFailed | State::Lost
+            )
+        });
+        if m.pairing && connected {
             m.pairing = false;
             m.has_phone = true;
         }

@@ -255,6 +255,35 @@ fn nothing_pairs_until_asked() {
 }
 
 #[test]
+fn pairing_ends_even_when_the_phone_is_muted() {
+    let _turn = setup();
+    store::save_output("cable").unwrap();
+    let phone = new_phone();
+    phone.shared.muted.store(true, Ordering::SeqCst);
+    let c = controller();
+    c.pair();
+    wait_pairing(&c);
+    c.answer_pairing(true);
+    phone.door.answer(true);
+    wait_for(&c, "muted on the phone", |v, _| {
+        v.screen == Screen::PhoneMuted
+    });
+    phone.stop();
+
+    // From here on only the paired phone may be called, not a stranger.
+    let stranger = new_phone();
+    c.set_quality("high").unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        stranger.door.pair_view().code.is_none(),
+        "the stranger was called"
+    );
+    assert_eq!(c.view().screen, Screen::Searching);
+    c.shut_down();
+    stranger.stop();
+}
+
+#[test]
 fn a_stranger_is_not_called_while_the_known_phone_is_away() {
     let _turn = setup();
     store::save_output("cable").unwrap();
