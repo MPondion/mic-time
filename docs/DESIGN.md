@@ -181,7 +181,7 @@ The driver is developed and crash-tested on a separate test PC or virtual machin
 | `mic-android` | AAudio capture, engine, pairing doorman, UniFFI surface | `mic-core`, `mic-codec`, `mic-net`, `mic-link` |
 | `mic-pc` | The PC engine: key store, effect settings, receiver, finding phones, and the supervisor that connects, pairs and reconnects | All except `mic-android` (a test-only dependency) |
 | `mic-cli` | Terminal front end on `mic-pc`; test sender, self-test, latency measurement | `mic-pc` and the crates under it |
-| `apps/desktop` | Tauri and React | `mic-pc` |
+| `apps/desktop` | Tray app. Rust: a controller that owns the engine, and the tray and panel window. React: the panel, which only shows state and sends choices; it sleeps while hidden | `mic-pc`, Tauri 2 |
 | `apps/android` | Compose UI and foreground service | `mic-android` |
 | `driver` | Our virtual mic | Nothing above |
 

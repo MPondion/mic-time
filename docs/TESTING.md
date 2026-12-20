@@ -107,6 +107,42 @@ The budget is the old figure plus 0.5% of one core, and under 60 MB: within it. 
 
 The phone app, unchanged by this work, measured on the A54 while streaming: about 33% of one core with the screen on and 40% with it off (budgets 10% and 5%), 6 to 30% janky frames (budget under 1%), memory 90 to 103 MB (budget 150 MB). This is for the phone restyle to fix; why screen off costs more is not known yet.
 
+## Desktop app, 2026-12-18 to 2026-12-20
+
+The real `mic-it.exe` on one Windows 11 PC (1920x1080 at 125%), with the fake phone. Not yet with a real phone or in a real call.
+
+**Works:** first run, choosing an output, pairing with the code, live, mute, presets, Fine-tune, settings, forgetting a phone, opening and closing from the tray, staying open while a code shows, sleeping while hidden. 108 workspace tests and 31 panel tests pass. Every screen was also looked at on made-up data in light, dark, High Contrast colours and 150% text: nothing cut off.
+
+**CPU and memory**, animations on Normal, each state twice for 170 s. CPU is a share of one core, the app and its WebView together; memory is the engine's working set plus the WebView's private memory:
+
+| State | CPU % | Memory | Budget |
+|---|---|---|---|
+| `mic-cli`, live | 1.99, 2.36 | 17 MB | the baseline |
+| App live, panel open | 3.97, 4.03 | 130, 132 MB | under 3% above baseline, 180 MB |
+| App live, panel closed | 1.98, 2.21 | 49 MB | 0.5% above baseline |
+| Looking for a phone, panel open | 1.85, 1.99 | 126, 123 MB | none set |
+| Looking for a phone, panel closed | 0.16, 0.17 | 43, 46 MB | none set |
+
+The engine process alone is 38 MB (budget 60). Within every budget.
+
+**Motion:** opening and closing Fine-tune, the longest gap between frames was 17 ms. The start-up mark was filmed in the real window: the window is blank for about 0.1 s, and the panel is in place in under a second.
+
+**Glitches:** 30-minute self-test through VB-CABLE while the app was live into another virtual device. The panel was open at all 351 checks. 179,992 packets, none lost or late, the output never ran dry, delay steady at 10 ms, 1 click (at 7 s). The same test without the app had 3 clicks. The cause of these clicks is not known; the peak was 0.94 against 0.5 sent, as in earlier runs.
+
+### Faults found
+
+- Fixed: if the phone was muted when pairing finished, the app stayed in pairing mode, and its next restart could call a phone it did not know (test). Nothing could pair without a person confirming the code.
+- Fixed: a change while the panel was opening could be missed (1 of 4 tries before, none of 20 after).
+- Fixed: the dial stayed lit when silence was announced once (test).
+- Fixed: a waiting ring animated in CSS used about 10% of a core; it now moves in steps.
+
+### Desktop app, not tested yet
+
+- The real phone, and a real Discord or WhatsApp call
+- The output device unplugged while live
+- Windows 10; real display scaling other than 125%; more than one monitor; Windows' own High Contrast themes
+- Starting with Windows, after a real restart
+
 ## Not tested yet
 
 - Reconnecting after the phone itself restarts (only an app update, and the fake phone restarting, were tested)
