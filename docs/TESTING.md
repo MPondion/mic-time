@@ -172,7 +172,32 @@ Not measured after the new look (paused by Liam): CPU, frames and memory on the 
 
 On the A54 (debug build, made-up states): live, pairing, missing permissions and no PC yet, in dark and light, text at 1.3 and 2 times, and text at 2 times with the display size raised from 420 to 520. All laid out correctly: titles wrap, paired buttons stack at large text, the page scrolls when it is taller than the screen. Settings put back afterwards.
 
-Not checked on a real phone yet: the opening animation's frame times and a screen recording of it; the app being killed by the system while waiting (Review Focus 5); other phones and Android versions.
+Not checked on a real phone yet: a screen recording of the opening; frame times without a video call running; other phones and Android versions.
+
+### Phone app, new look measured, and the audio floor, 2026-12-20
+
+Release build on the A54, live to the PC, during a WhatsApp video call on the same phone (its picture-in-picture window on screen, its own microphone and speaker in use), so every figure here carries that load. Share of one core, 30 s samples:
+
+| | Phone total | `mic-engine` | `AAudio` | Drawing (main + RenderThread) | Budget |
+|---|---|---|---|---|---|
+| App open and drawing | 42 to 48% | 11 to 13% | 6 to 7% | 18 to 20% | under 10% |
+| App hidden, screen on | 19 to 22% | 12 to 14% | 7% | 0 | under 5% |
+| Screen off | 22 to 24% | 14 to 16% | 7.5 to 8% | 0 | under 5% |
+
+Frames over the opening and 10 mute changes: 61 of 688 janky (8.9%); while open for 3 minutes: 1,238 of 3,535 janky (35%), 99th percentile 20 ms. Budget under 1%. Without the call, the old screen had 1.5%; the video call's window is drawn over ours, so this is not yet a fair reading of the new screen. Memory 72 MB PSS (budget 150 MB). PC engine 1.4 to 3%.
+
+Process killed while waiting with the screen off (Review Focus 5): reopening shows Off with Start and the paired PC; no service left running. `am kill` cannot end a process with a foreground service, so it was ended with `am crash`.
+
+Audio floor, each change alone, app hidden:
+
+| Change | Phone total | `mic-engine` | `AAudio` | Phone mic delay | Voice to PC |
+|---|---|---|---|---|---|
+| Now (Opus complexity 10, low-latency exclusive capture, 2 ms bursts) | 20% | 13% | 7% | 7 ms | 54 to 63 ms |
+| Opus complexity 5 | 17 to 19% (first minute, then the app was brought forward) | 9 to 11.5% | 6 to 7% | not measured | not measured |
+| AAudio callback every 10 ms instead of every burst | 20% | 13% | 7% | 8 ms | 62 ms |
+| AAudio normal capture (no low-latency path) | 5 to 10% | 4 to 9% | not shown as a thread | 11 to 36 ms | 98 to 108 ms, in bursts (11 dry-outs, 28 skips in 45 s) |
+
+Only normal capture gets near the budget, at about 45 ms more delay and uneven arrival. Complexity 5 saves 2 to 3 points with the same packet size (tests: decodes, size within 10%). Neither is adopted yet: both are Liam's call (delay against battery, and sound quality).
 
 ### Desktop app, not tested yet
 
