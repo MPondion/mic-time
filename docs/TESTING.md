@@ -151,6 +151,17 @@ Fault found and fixed: pressing Pair on the PC before Pair a PC on the phone mad
 
 Not done: a real Discord or WhatsApp call, and unplugging the output while live.
 
+### Phone app, release build, 2026-12-20
+
+After three fixes (the engine wakes once per 10 ms frame instead of per microphone burst; the screen redraws only when something changed, and the status is read every 250 ms while visible and every second while hidden; the level meter runs only while visible) and a release build (shrunk, 2.9 MB instead of 34 MB). Same method, share of one core:
+
+| | Phone total | Main + drawing | `mic-engine` | `AAudio` | Budget |
+|---|---|---|---|---|---|
+| App open and drawing | 33 to 35% | 11 to 14% | 9 to 10% | 7% | under 10% |
+| Not drawing (lock screen) | 15 to 18% | under 0.1% | 9 to 10% | 6 to 7% | under 5% |
+
+The phone locked itself after about 1.5 minutes, so the drawing figures come from the first minute only. With the app hidden the main thread is idle (it was 11 to 18%), so the not-drawing figure was cut by about two thirds. What is left is the audio itself: `mic-engine` (encode, encrypt, send) and Android's `AAudio` microphone thread. Both are over budget on their own. Frames: 19 of 1,269 janky (1.5%, budget under 1%), 99th percentile 15 ms. Memory 39 MB PSS (budget 150 MB). PC engine 1.7 to 4.5%, 38 MB.
+
 ### Desktop app, not tested yet
 
 - A real Discord or WhatsApp call
