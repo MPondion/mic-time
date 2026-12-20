@@ -19,6 +19,10 @@ use mic_net::{Hello, PhoneState, Settings, Status, TIMEOUT_US, is_local};
 
 /// Half a second. Normally holds only a few milliseconds.
 const QUEUE: usize = 24_000;
+
+/// Opus effort on the phone. 5 instead of the default 10: measured on the A54 as 2 to 3 points
+/// of one core less, same packet size, no added delay (Liam chose it, 2026-12-20).
+pub const OPUS_COMPLEXITY: u8 = 5;
 /// After the microphone fails, wait this long before trying again.
 const RETRY_US: i64 = 1_000_000;
 
@@ -120,8 +124,8 @@ struct Live<M: Microphone> {
 
 impl<M: Microphone> Live<M> {
     fn start(mic: &M, settings: Settings) -> Result<(Self, String), String> {
-        let encoder =
-            Encoder::new(settings.quality, settings.frame).map_err(|e| e.message().to_string())?;
+        let encoder = Encoder::with_complexity(settings.quality, settings.frame, OPUS_COMPLEXITY)
+            .map_err(|e| e.message().to_string())?;
         let (producer, samples) = rtrb::RingBuffer::new(QUEUE);
         let tap = Arc::new(Tap::default());
         let (open, about) = mic.open(Sink {

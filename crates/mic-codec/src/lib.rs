@@ -191,7 +191,7 @@ mod tests {
             })
             .collect();
         let (mut total, mut output, mut bytes) = (0, Vec::new(), [0; MAX_AUDIO]);
-        for f in input.chunks_exact(480) {
+        for f in input.as_chunks::<480>().0 {
             let len = e.encode(f, &mut bytes).unwrap();
             total += len;
             let mut out = vec![0.0; 480];

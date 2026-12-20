@@ -67,6 +67,21 @@ impl Microphone for FakeMic {
     }
 }
 
+/// TCP and UDP on one port number. With port 0 the system picks a free TCP port, but Windows
+/// may reserve the same number for UDP (error 10013), so pick again until both bind.
+fn bind_pair(port: u16) -> (TcpListener, UdpSocket) {
+    for _ in 0..50 {
+        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let picked = listener.local_addr().unwrap().port();
+        match UdpSocket::bind(("127.0.0.1", picked)) {
+            Ok(socket) => return (listener, socket),
+            Err(e) if port == 0 => drop((listener, e)),
+            Err(e) => panic!("UDP port {picked}: {e}"),
+        }
+    }
+    panic!("no port free for both TCP and UDP");
+}
+
 /// The phone engine on one port number for TCP and UDP, as the app uses.
 struct Phone {
     id: [u8; 64],
@@ -78,9 +93,8 @@ struct Phone {
 
 impl Phone {
     fn start(id: &Identity, knows_pc: bool, port: u16) -> Self {
-        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let (listener, socket) = bind_pair(port);
         let port = listener.local_addr().unwrap().port();
-        let socket = UdpSocket::bind(("127.0.0.1", port)).unwrap();
         let known = if knows_pc {
             vec![Saved {
                 key: store::identity().unwrap().public,
