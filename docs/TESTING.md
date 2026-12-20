@@ -162,6 +162,16 @@ After three fixes (the engine wakes once per 10 ms frame instead of per micropho
 
 The phone locked itself after about 1.5 minutes, so the drawing figures come from the first minute only. With the app hidden the main thread is idle (it was 11 to 18%), so the not-drawing figure was cut by about two thirds. What is left is the audio itself: `mic-engine` (encode, encrypt, send) and Android's `AAudio` microphone thread. Both are over budget on their own. Frames: 19 of 1,269 janky (1.5%, budget under 1%), 99th percentile 15 ms. Memory 39 MB PSS (budget 150 MB). PC engine 1.7 to 4.5%, 38 MB.
 
+### Phone app, new look, 2026-12-20
+
+Screen tests run on the PC with Robolectric (`gradle :app:testDebugUnitTest`): every state's words and main button, pairing surviving a rotation, missing permissions offering Open settings, every button at least 48 dp, animations off meaning instant, and the speed setting. `ShotsTest` renders the states to `apps/android/app/build/shots`, light and dark, at 390 x 844 dp, and at 320 x 640 dp with text at twice the size.
+
+Fault found and fixed: at twice the text size on a small screen, "It matches" broke inside the word. Paired buttons now stack from 1.5 times the text size (test).
+
+Not measured after the new look (paused by Liam): CPU, frames and memory on the A54. The audio floor found above (`mic-engine` plus `AAudio`, 15 to 18% of a core) is unchanged; Opus complexity can now be set (`Encoder::with_complexity`) but the phone still uses the default until it is measured.
+
+Not checked on a real phone yet: the new look on the A54 (font size, display size, dark mode), the opening animation's frame times, and a screen recording of it.
+
 ### Desktop app, not tested yet
 
 - A real Discord or WhatsApp call
