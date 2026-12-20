@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use engine::{Door, Saved, Shared};
+use engine::{Changes, Door, Saved, Shared};
 use mic_link::Identity;
 
 uniffi::setup_scaffolding!();
@@ -80,6 +80,7 @@ pub struct Snapshot {
 pub struct PhoneMic {
     shared: Arc<Shared>,
     door: Arc<Door>,
+    changes: Changes,
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -128,6 +129,7 @@ impl PhoneMic {
         Ok(Arc::new(Self {
             shared,
             door,
+            changes: Changes::default(),
             threads: Mutex::new(vec![engine, doorman]),
         }))
     }
@@ -173,6 +175,17 @@ impl PhoneMic {
 
     pub fn set_muted(&self, muted: bool) {
         self.shared.muted.store(muted, Ordering::Relaxed);
+    }
+
+    /// Goes up whenever the snapshot or the saved PCs change in a way worth
+    /// redrawing: not for levels, packet counts or delay. Cheap to call often.
+    pub fn changes(&self) -> u64 {
+        self.changes.count(engine::shown(&self.shared, &self.door))
+    }
+
+    /// Loudest sample since last asked, 0 to 1, without a full snapshot.
+    pub fn level(&self) -> f32 {
+        self.shared.take_peak()
     }
 
     pub fn snapshot(&self) -> Snapshot {

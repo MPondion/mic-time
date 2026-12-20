@@ -207,6 +207,39 @@ struct Pairing {
 }
 
 /// Ends the pairing in progress however `pair` returns.
+/// Everything the app shows except levels and counts, to tell when it changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    view: View,
+    muted: bool,
+    pairing: PairView,
+    known: Vec<([u8; 32], String)>,
+}
+
+pub fn shown(shared: &Shared, door: &Door) -> Shown {
+    Shown {
+        view: shared.view.lock().unwrap().clone(),
+        muted: shared.muted.load(Ordering::Relaxed),
+        pairing: door.pair_view(),
+        known: door.known().into_iter().map(|s| (s.key, s.name)).collect(),
+    }
+}
+
+/// Counts changes in what is shown, compared on each call.
+#[derive(Default)]
+pub struct Changes(Mutex<(Option<Shown>, u64)>);
+
+impl Changes {
+    pub fn count(&self, now: Shown) -> u64 {
+        let mut seen = self.0.lock().unwrap();
+        if seen.0.as_ref() != Some(&now) {
+            seen.0 = Some(now);
+            seen.1 += 1;
+        }
+        seen.1
+    }
+}
+
 struct PairingTurn<'a>(&'a Door);
 
 impl Drop for PairingTurn<'_> {
