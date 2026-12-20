@@ -199,7 +199,7 @@ Audio floor, each change alone, app hidden:
 
 Only normal capture gets near the budget, at about 45 ms more delay and uneven arrival. Complexity 5 saves 2 to 3 points with the same packet size (tests: decodes, size within 10%). Neither is adopted yet: both are Liam's call (delay against battery, and sound quality).
 
-Liam chose complexity 5 and kept the low-latency capture (2026-12-20). Release build, app hidden, same call running: 17% of a core (`mic-engine` 10%, `AAudio` 6.5%), phone mic 8 ms, voice to PC 50 to 55 ms, nothing lost. Still over the 5% budget. In one of two runs the phone's service stopped after about 10 seconds with nothing in the crash log; the second run held for the full 3 minutes. Watch for it.
+Liam chose complexity 5 and kept the low-latency capture (2026-12-20). Release build, app hidden, same call running: 17% of a core (`mic-engine` 10%, `AAudio` 6.5%), phone mic 8 ms, voice to PC 50 to 55 ms, nothing lost. Within the new budget of 20% (Liam, 2026-12-20; it was 5%). In one of two runs the phone's service stopped after about 10 seconds with nothing in the crash log; the second run held for the full 3 minutes. Watch for it.
 
 ### Desktop app, not tested yet
 

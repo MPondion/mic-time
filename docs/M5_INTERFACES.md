@@ -71,8 +71,8 @@ Measured, not estimated, and recorded in `docs/TESTING.md`. Baselines are taken 
 | PC, live, panel open | Meter at most 30 updates a second; total under 3% of one core above baseline |
 | PC, memory | Engine process under 60 MB; with WebView2 under 180 MB total |
 | PC, audio | Same gap and click counts as `mic-cli` in a 30-minute `selftest` run with the app open |
-| Phone, streaming, screen on | Under 10% of one core for the app; no janky frames above 1% (`dumpsys gfxinfo`) |
-| Phone, streaming, screen off | Under 5% of one core; the dial stops drawing |
+| Phone, streaming, app open | Under 10% of one core for the app (to be set again after a measurement without a video call: audio alone is about 17%); no janky frames above 1% (`dumpsys gfxinfo`) |
+| Phone, streaming, app hidden or screen off | Under 20% of one core; the dial stops drawing. Was 5%: Liam raised it on 2026-12-20 after measuring that capture and encoding alone take about 17% on the A54 while keeping the low delay |
 | Phone, memory | Under 150 MB proportional set size |
 
 ## Testing
