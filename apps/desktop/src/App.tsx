@@ -141,11 +141,27 @@ export function App({ host }: { host: Host }) {
       if (height !== told) void host.send("fit", { height });
       told = height;
     };
-    tell();
-    if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(tell);
-    watch.observe(el);
-    return () => watch.disconnect();
+    // The window opens on the first word of its height. Say it when there is a
+    // picture to show, or soon anyway if Windows draws nothing while hidden.
+    const watch =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(tell);
+    const begin = () => {
+      paint?.disconnect();
+      clearTimeout(late);
+      tell();
+      watch?.observe(el);
+    };
+    const paint =
+      typeof PerformanceObserver === "undefined"
+        ? null
+        : new PerformanceObserver(begin);
+    paint?.observe({ type: "paint", buffered: true });
+    const late = setTimeout(begin, 900);
+    return () => {
+      paint?.disconnect();
+      clearTimeout(late);
+      watch?.disconnect();
+    };
   }, [host, ready]);
 
   useLayoutEffect(() => {
@@ -157,12 +173,8 @@ export function App({ host }: { host: Host }) {
       else arrive(el);
     };
     arrive(el, HELLO);
-    const bye = setTimeout(() => setHello(false), time(HELLO + 200));
     document.addEventListener("visibilitychange", seen);
-    return () => {
-      clearTimeout(bye);
-      document.removeEventListener("visibilitychange", seen);
-    };
+    return () => document.removeEventListener("visibilitychange", seen);
   }, [ready]);
 
   if (!view) return null;
@@ -177,7 +189,13 @@ export function App({ host }: { host: Host }) {
   return (
     <main className="panel" ref={panel}>
       {hello && (
-        <div className="hello" aria-hidden>
+        <div
+          className="hello"
+          aria-hidden
+          onAnimationEnd={(e) =>
+            e.animationName === "leave" && setHello(false)
+          }
+        >
           <Mic slashed={false} />
         </div>
       )}

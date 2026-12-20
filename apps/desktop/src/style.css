@@ -279,8 +279,7 @@ body {
   }
 }
 
-/* Waiting for the phone. Only turns, so drawing it costs next to nothing, and
-   the page sleeps while the panel is hidden. */
+/* Waiting for the phone. Notice.tsx turns it. */
 
 .seeking {
   width: 44px;
@@ -294,13 +293,6 @@ body {
   mask:
     repeating-conic-gradient(transparent 0deg 8deg, #000 8deg 30deg) intersect,
     radial-gradient(closest-side, transparent 76%, #000 80%);
-  animation: turn calc(1800ms * var(--speed)) linear infinite;
-}
-
-@keyframes turn {
-  to {
-    transform: rotate(1turn);
-  }
 }
 
 button,

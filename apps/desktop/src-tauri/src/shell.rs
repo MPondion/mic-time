@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::window::Color;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect, RunEvent, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -197,8 +198,6 @@ pub fn open(app: &AppHandle) {
             return;
         }
         doze(&w, false);
-        // It slept through whatever happened since.
-        let _ = w.emit("view", shell.latest());
         reveal(app, &w);
         return;
     }
@@ -217,6 +216,12 @@ pub fn open(app: &AppHandle) {
             .minimizable(false)
             .skip_taskbar(true)
             .always_on_top(true)
+            // The panel's own colour, for the moment before it is drawn.
+            .background_color(if is_light("AppsUseLightTheme") {
+                Color(0xf6, 0xf5, 0xf2, 0xff)
+            } else {
+                Color(0x1a, 0x1a, 0x19, 0xff)
+            })
             .visible(false)
             .focused(false)
             .build();
@@ -264,7 +269,11 @@ pub fn fit(app: &AppHandle, height: f64) {
 }
 
 fn reveal(app: &AppHandle, w: &WebviewWindow) {
-    app.state::<Shell>().visible.store(true, Ordering::Relaxed);
+    let shell = app.state::<Shell>();
+    shell.visible.store(true, Ordering::SeqCst);
+    // It was told nothing while it was hidden or still opening. Only after
+    // `visible` is set, so a change right now cannot fall in between.
+    let _ = w.emit("view", shell.latest());
     move_to_tray(app, w);
     let _ = w.show();
     let _ = w.set_focus();
@@ -335,7 +344,7 @@ fn watch(app: &AppHandle, mute: &MenuItem<tauri::Wry>) {
     loop {
         let (view, level) = controller.look();
         let before = std::mem::replace(&mut *shell.latest.lock().unwrap(), view.clone());
-        let visible = shell.visible.load(Ordering::Relaxed);
+        let visible = shell.visible.load(Ordering::SeqCst);
         if visible {
             if before != view {
                 let _ = app.emit_to(PANEL, "view", &view);
@@ -352,7 +361,8 @@ fn watch(app: &AppHandle, mute: &MenuItem<tauri::Wry>) {
 
         if Instant::now() >= look_again {
             look_again = Instant::now() + Duration::from_secs(2);
-            light = taskbar_is_light();
+            // The taskbar has its own setting, apart from the apps'.
+            light = is_light("SystemUsesLightTheme");
             scale = app
                 .primary_monitor()
                 .ok()
@@ -432,17 +442,17 @@ fn round_corners(w: &WebviewWindow) {
     };
 }
 
-/// The taskbar has its own light or dark setting, apart from the apps'.
-fn taskbar_is_light() -> bool {
+/// One of Windows' two light or dark settings.
+fn is_light(setting: &str) -> bool {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-    use windows::core::w;
+    use windows::core::{HSTRING, w};
     let (mut value, mut size) = (0u32, 4u32);
     // SAFETY: the pointers are to `value` and its size in bytes.
     let read = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
             w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("SystemUsesLightTheme"),
+            &HSTRING::from(setting),
             RRF_RT_REG_DWORD,
             None,
             Some((&raw mut value).cast()),
