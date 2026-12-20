@@ -27,6 +27,13 @@ pub struct Sink {
     pub samples: rtrb::Producer<f32>,
     pub tap: Arc<Tap>,
     pub engine: Thread,
+    /// Samples in one frame: the engine is woken when one is complete.
+    pub frame: usize,
+}
+
+/// Whether going from `before` to `after` queued samples completed a frame.
+pub fn wake_due(before: usize, after: usize, frame: usize) -> bool {
+    frame == 0 || after / frame > before / frame
 }
 
 #[derive(Default)]
@@ -41,6 +48,7 @@ pub struct Tap {
 
 impl Sink {
     pub fn push(&mut self, audio: &[f32]) {
+        let before = self.samples.buffer().capacity() - self.samples.slots();
         let n = audio.len().min(self.samples.slots());
         if let Ok(mut chunk) = self.samples.write_chunk(n) {
             let (a, b) = chunk.as_mut_slices();
@@ -53,7 +61,10 @@ impl Sink {
             let lost = (audio.len() - n) as u64;
             self.tap.dropped.fetch_add(lost, Ordering::Relaxed);
         }
-        self.engine.unpark();
+        // Waking costs a system call; the microphone may call every 2 ms.
+        if wake_due(before, before + n, self.frame) {
+            self.engine.unpark();
+        }
     }
 }
 
@@ -117,6 +128,7 @@ impl<M: Microphone> Live<M> {
             samples: producer,
             tap: tap.clone(),
             engine: std::thread::current(),
+            frame: settings.frame.samples(),
         })?;
         let live = Self {
             _mic: open,
