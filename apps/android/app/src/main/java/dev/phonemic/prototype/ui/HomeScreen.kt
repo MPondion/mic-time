@@ -106,20 +106,26 @@ private fun Controls(s: HomeState, a: HomeActions, level: () -> Float, running: 
             onClick = if (running) a.stop else a.start,
         )
     }
-    Row(Modifier.rise(3, opened), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        MicButton(
-            stringResource(if (s.phase == Phase.Muted) R.string.unmute else R.string.mute),
-            a.mute,
-            Modifier.weight(1f),
-            enabled = s.phase == Phase.Live || s.phase == Phase.Muted,
-        )
-        MicButton(
-            stringResource(if (s.pairingOpen) R.string.stop_pairing else R.string.pair),
-            if (s.pairingOpen) a.stopPairing else a.pair,
-            Modifier.weight(1f),
-            main = noPc && !s.pairingOpen,
-        )
-    }
+    ButtonPair(
+        {
+            MicButton(
+                stringResource(if (s.phase == Phase.Muted) R.string.unmute else R.string.mute),
+                a.mute,
+                it,
+                enabled = s.phase == Phase.Live || s.phase == Phase.Muted,
+            )
+        },
+        {
+            MicButton(
+                stringResource(if (s.pairingOpen) R.string.stop_pairing else R.string.pair),
+                if (s.pairingOpen) a.stopPairing else a.pair,
+                it,
+                main = noPc && !s.pairingOpen,
+            )
+        },
+        Modifier.rise(3, opened),
+    )
+
 }
 
 @Composable

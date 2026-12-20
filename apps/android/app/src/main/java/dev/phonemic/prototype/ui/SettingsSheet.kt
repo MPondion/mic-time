@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -37,16 +38,18 @@ fun SettingsContent(
     ) {
         Text(stringResource(R.string.settings), style = Type.title, color = p.text)
         Text(stringResource(R.string.sheet_motion), style = Type.state, color = p.muted)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (m in Motion.entries) {
-                MicButton(
-                    stringResource(motionName(m)),
-                    { choose(m) },
-                    Modifier.weight(1f).semantics { selected = m == motion },
-                    main = m == motion,
-                    pad = 4.dp,
-                )
+        val speed = @Composable { m: Motion, mod: Modifier ->
+            MicButton(
+                stringResource(motionName(m)), { choose(m) },
+                mod.semantics { selected = m == motion }, main = m == motion, pad = 4.dp,
+            )
+        }
+        if (LocalDensity.current.fontScale < 1.3f) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (m in Motion.entries) speed(m, Modifier.weight(1f))
             }
+        } else {
+            for ((a, b) in Motion.entries.chunked(2)) ButtonPair({ speed(a, it) }, { speed(b, it) })
         }
         Text(stringResource(R.string.sheet_pcs), style = Type.state, color = p.muted)
         if (paired.isEmpty()) Text(stringResource(R.string.sheet_none), style = Type.body, color = p.text)

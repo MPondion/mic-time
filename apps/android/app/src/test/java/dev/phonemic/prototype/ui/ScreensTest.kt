@@ -19,6 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class ScreensTest {
@@ -132,6 +133,17 @@ class ScreensTest {
         rule.setContent { MicTheme(dark = false) { SettingsContent(pc, "B3-70", "0.1", Motion.Normal, { chosen = it }) {} } }
         rule.onNodeWithText("Slow").performClick()
         assertEquals(Motion.Slow, chosen)
+    }
+
+    @Config(qualifiers = "w320dp-h640dp", fontScale = 2.0f)
+    @Test fun paired_buttons_stack_at_large_text() {
+        rule.setContent {
+            MicTheme(dark = false) { PairingScreen(PairState("MY-PC", "361 408", false), {}) }
+        }
+        val yes = rule.onNodeWithText("It matches").fetchSemanticsNode().boundsInRoot
+        val no = rule.onNodeWithText("It doesn't").fetchSemanticsNode().boundsInRoot
+        assertEquals(yes.left, no.left, 1f)
+        assertTrue("stacked", no.top >= yes.bottom)
     }
 
     @Test fun every_button_is_at_least_48dp() {

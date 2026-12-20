@@ -6,7 +6,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -27,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -102,4 +106,24 @@ fun DrawScope.micGlyph(color: Color, side: Dp) {
     drawArc(color, 0f, 180f, false, o + Offset(s * 0.24f, s * 0.22f), Size(s * 0.52f, s * 0.5f), style = Stroke(w, cap = StrokeCap.Round))
     drawLine(color, o + Offset(s * 0.5f, s * 0.72f), o + Offset(s * 0.5f, s * 0.88f), w, StrokeCap.Round)
     drawLine(color, o + Offset(s * 0.36f, s * 0.9f), o + Offset(s * 0.64f, s * 0.9f), w, StrokeCap.Round)
+}
+
+/** Large text stacks paired buttons, so no label breaks inside a word. */
+@Composable
+fun stackButtons(): Boolean = LocalDensity.current.fontScale >= 1.5f
+
+/** Two buttons side by side, or one above the other when the text is large. */
+@Composable
+fun ButtonPair(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier) {
+    if (stackButtons()) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            first(Modifier.fillMaxWidth())
+            second(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            first(Modifier.weight(1f))
+            second(Modifier.weight(1f))
+        }
+    }
 }

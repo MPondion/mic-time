@@ -30,7 +30,10 @@ class ShotsTest {
         }
         val out = File(System.getProperty("shots.dir") ?: "build/shots").apply { mkdirs() }
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(out, "$name-${if (dark) "dark" else "light"}.png").outputStream().use {
+        val scale = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .resources.configuration.fontScale
+        val tag = if (scale > 1f) "-text${scale}" else ""
+        File(out, "$name-${if (dark) "dark" else "light"}$tag.png").outputStream().use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
@@ -41,4 +44,11 @@ class ShotsTest {
     @Test fun nopc_dark() = shoot("nopc", true)
     @Test fun pairing_light() = shoot("pairing", false)
     @Test fun refused_dark() = shoot("refused", true)
+
+    // Hardest case: a small phone with the largest text size.
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2.0f)
+    @Test fun live_small_big_text() = shoot("live", false)
+
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2.0f)
+    @Test fun pairing_small_big_text() = shoot("pairing", true)
 }
