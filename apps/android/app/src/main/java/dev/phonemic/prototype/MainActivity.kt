@@ -1,40 +1,40 @@
 package dev.phonemic.prototype
 
 import android.Manifest
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import dev.phonemic.prototype.ui.Demo
+import dev.phonemic.prototype.ui.HomeActions
+import dev.phonemic.prototype.ui.HomeScreen
+import dev.phonemic.prototype.ui.HomeState
+import dev.phonemic.prototype.ui.MicTheme
+import dev.phonemic.prototype.ui.Missing
+import dev.phonemic.prototype.ui.PairState
+import dev.phonemic.prototype.ui.PairingScreen
+import dev.phonemic.prototype.ui.PcRow
+import dev.phonemic.prototype.ui.Phase
+import dev.phonemic.prototype.ui.SettingsSheet
 
-/** Bare test screen. The real look is designed and approved later (milestone M5). */
+/** Hosts the screens and connects them to MicService. */
 class MainActivity : ComponentActivity() {
-    private var refused by mutableStateOf(false)
-    private var networkRefused by mutableStateOf(false)
+    private var missing by mutableStateOf<Missing?>(null)
+    private var sheet by mutableStateOf(false)
+    /** Saved PCs while the mic is off, read from storage. */
+    private var stored by mutableStateOf(emptyList<PcRow>())
 
     /** Android 17 asks before an app may talk to devices on the Wi-Fi. */
     private val localNetwork = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -45,20 +45,19 @@ class MainActivity : ComponentActivity() {
             startIfAllowed()
         }
 
+    private val debuggable get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-            MaterialTheme(colors) {
-                Surface(Modifier.fillMaxSize()) { Screen() }
-            }
-        }
+        val demo = intent.getStringExtra("demo")?.takeIf { debuggable }
+        setContent { MicTheme { if (demo != null) Demo(demo) else Live() } }
     }
 
     override fun onStart() {
         super.onStart()
         MicService.visible = true
+        stored = Vault.pcs(this).map { PcRow(it.name, it.fingerprint) }
     }
 
     override fun onStop() {
@@ -68,9 +67,10 @@ class MainActivity : ComponentActivity() {
 
     private fun startIfAllowed() {
         val granted = { p: String -> checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED }
-        refused = !granted(Manifest.permission.RECORD_AUDIO)
-        networkRefused = asksLocalNetwork && !granted(localNetwork)
-        if (!refused && !networkRefused) MicService.start(this)
+        val mic = !granted(Manifest.permission.RECORD_AUDIO)
+        val network = asksLocalNetwork && !granted(localNetwork)
+        missing = if (mic || network) Missing(mic, network) else null
+        if (missing == null) MicService.start(this) else MicService.pairWhenStarted = false
     }
 
     private fun requestStart() {
@@ -82,96 +82,75 @@ class MainActivity : ComponentActivity() {
         ask.launch(wanted.toTypedArray())
     }
 
-    @Composable
-    private fun Screen() {
-        Column(
-            Modifier.safeDrawingPadding().padding(24.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            when (val running = MicService.running) {
-                null -> Off()
-                else -> On(running)
-            }
-        }
+    private fun openAppSettings() {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+        )
     }
 
-    @Composable
-    private fun Off() {
-        Text("Microphone is off", style = MaterialTheme.typography.headlineSmall)
-        if (refused) {
-            Text("Microphone access was refused. Allow it in Settings, Apps, Phone mic (test).")
-        }
-        if (networkRefused) {
-            Text(
-                "Your PC can't reach the phone without access to devices on your Wi-Fi. " +
-                    "Allow Nearby devices in Settings, Apps, Phone mic (test), Permissions.",
-            )
-        }
-        MicService.startError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button(onClick = ::requestStart) { Text("Start") }
-    }
+    private val actions = HomeActions(
+        start = ::requestStart,
+        stop = { MicService.stop(this) },
+        mute = { MicService.toggleMute(this) },
+        pair = {
+            if (MicService.running == null) {
+                MicService.pairWhenStarted = true
+                requestStart()
+            } else {
+                MicService.openPairing()
+            }
+        },
+        stopPairing = { MicService.closePairing() },
+        openSettings = ::openAppSettings,
+        openSheet = { sheet = true },
+    )
 
     @Composable
-    private fun On(running: Running) {
-        val now = running.now
-        if (now.pairCode.isNotEmpty()) return Pairing(now.pairCode, now.pairWith, now.pairWaiting)
-        val title = when {
-            now.live && now.muted -> "Muted"
-            now.live -> "Live on ${now.peer}"
-            running.saved.isEmpty() -> "Pair your PC to begin"
-            else -> "Waiting for your PC"
-        }
-        Text(title, style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Address  " + running.addresses.joinToString(" or ").ifEmpty { "connect to Wi-Fi first" },
-            style = MaterialTheme.typography.titleLarge,
-        )
-        if (now.pairingOpen) {
-            Text("Pairing is open for two minutes. On the PC, run connect with this address.")
-            OutlinedButton(onClick = { MicService.closePairing() }) { Text("Stop pairing") }
-        } else {
-            OutlinedButton(onClick = { MicService.openPairing() }) { Text("Pair a PC") }
-        }
-        LinearProgressIndicator(
-            progress = { MicService.level.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { MicService.toggleMute(this@MainActivity) }) {
-                Text(if (now.muted) "Unmute" else "Mute")
-            }
-            OutlinedButton(onClick = { MicService.stop(this@MainActivity) }) { Text("Stop") }
-        }
-        if (now.error.isNotEmpty()) Text(now.error, color = MaterialTheme.colorScheme.error)
-        for (pc in running.saved) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${pc.name}  ${pc.fingerprint}", Modifier.weight(1f))
-                OutlinedButton(onClick = { MicService.forget(pc) }) { Text("Forget") }
+    private fun Live() {
+        val running = MicService.running
+        val now = running?.now
+        if (now != null && now.pairCode.isNotEmpty()) {
+            return PairingScreen(PairState(now.pairWith, now.pairCode, now.pairWaiting)) {
+                MicService.answerPairing(it)
             }
         }
-        Text("Encrypted. This phone: ${running.fingerprint}", style = MaterialTheme.typography.bodySmall)
-        if (now.mic.isNotEmpty() && now.live) {
-            Text(
-                "${now.mic}\nMic delay ${now.micDelayUs.toInt() / 1000} ms, " +
-                    "${now.packetsSent} packets sent, ${now.samplesDropped} samples dropped",
-                style = MaterialTheme.typography.bodySmall,
+        val paired = running?.saved?.map { PcRow(it.name, it.fingerprint) } ?: stored
+        val state = HomeState(
+            phase = when {
+                now == null -> Phase.Off
+                now.live && now.muted -> Phase.Muted
+                now.live -> Phase.Live
+                else -> Phase.Waiting
+            },
+            pc = now?.peer.orEmpty(),
+            paired = paired,
+            fingerprint = running?.fingerprint ?: MicService.lastFingerprint(this),
+            error = now?.error?.takeIf { it.isNotEmpty() } ?: MicService.startError,
+            missing = missing,
+            pairingOpen = now?.pairingOpen == true,
+        )
+        HomeScreen(state, actions) { MicService.level }
+        if (sheet) {
+            SettingsSheet(
+                paired = paired,
+                fingerprint = state.fingerprint,
+                version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
+                forget = { row -> running?.saved?.firstOrNull { it.name == row.name && it.fingerprint == row.fingerprint }?.let(MicService::forget) },
+                close = { sheet = false },
             )
         }
     }
 
     @Composable
-    private fun Pairing(code: String, pc: String, waiting: Boolean) {
-        Text("$pc wants to connect", style = MaterialTheme.typography.headlineSmall)
-        if (waiting) {
-            Text(code, style = MaterialTheme.typography.displayMedium)
-            Text("Now confirm the same code on $pc. Pairing finishes when both sides have said yes, or stops after a minute.")
-            return
+    private fun Demo(name: String) {
+        val home = remember { Demo.home(name) }
+        val pair = remember { Demo.pairing(name) }
+        when {
+            pair != null -> PairingScreen(pair) {}
+            home != null -> HomeScreen(home, HomeActions(openSheet = { sheet = true })) { Demo.LEVEL }
         }
-        Text("Does the PC show this code?")
-        Text(code, style = MaterialTheme.typography.displayMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { MicService.answerPairing(true) }) { Text("It matches") }
-            OutlinedButton(onClick = { MicService.answerPairing(false) }) { Text("It doesn't") }
+        if (sheet && home != null) {
+            SettingsSheet(home.paired, home.fingerprint, "demo", {}, { sheet = false })
         }
     }
 }

@@ -30,6 +30,8 @@ android {
         }
     }
     buildFeatures { compose = true }
+    // Screen tests run on the PC with Robolectric, no phone needed.
+    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 dependencies {
@@ -39,6 +41,10 @@ dependencies {
     // Needed by the generated Kotlin bindings (Apache-2.0 or LGPL-2.1).
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     testImplementation("junit:junit:4.13.2")
+    // Screen tests on the PC: Robolectric (MIT) and Compose's test rules (Apache-2.0).
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
 /** Builds the Rust engine for the phone and generates its Kotlin side. */

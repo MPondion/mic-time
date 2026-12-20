@@ -1,0 +1,111 @@
+package dev.phonemic.prototype.ui
+
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ScreensTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val pc = listOf(PcRow("MY-PC", "AB-CD-EF-01"))
+    private fun home(state: HomeState, actions: HomeActions = HomeActions()) =
+        rule.setContent { MicTheme(dark = false) { HomeScreen(state, actions, level = { 0.5f }) } }
+
+    private fun shows(vararg texts: String) = texts.forEach {
+        rule.onNodeWithText(it).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun off_offers_start() {
+        home(HomeState(Phase.Off, paired = pc))
+        shows("Off", "Ready when you are", "The microphone is closed until you tap Start.")
+        rule.onNodeWithText("Start").assertHasClickAction()
+    }
+
+    @Test fun waiting_offers_stop() {
+        home(HomeState(Phase.Waiting, paired = pc))
+        shows("Waiting", "Waiting for your PC", "Open Mic it on your PC. Both need the same Wi-Fi.")
+        rule.onNodeWithText("Stop").assertHasClickAction()
+    }
+
+    @Test fun live_names_the_pc() {
+        home(HomeState(Phase.Live, pc = "MY-PC", paired = pc))
+        shows("Live", "Live on MY-PC", "Encrypted, on Wi-Fi.")
+        rule.onNodeWithText("Mute").assertHasClickAction()
+    }
+
+    @Test fun muted_offers_unmute() {
+        home(HomeState(Phase.Muted, pc = "MY-PC", paired = pc))
+        shows("Muted", "Muted on MY-PC")
+        rule.onNodeWithText("Unmute").assertHasClickAction()
+    }
+
+    @Test fun no_pc_makes_pairing_the_main_button() {
+        var paired = false
+        home(HomeState(Phase.Off), HomeActions(pair = { paired = true }))
+        shows("Pair your PC to begin")
+        rule.onNodeWithText("Pair a PC").performScrollTo().performClick()
+        assertTrue(paired)
+    }
+
+    @Test fun engine_error_is_shown() {
+        home(HomeState(Phase.Off, paired = pc, error = "Could not open the microphone"))
+        shows("Could not open the microphone")
+    }
+
+    @Test fun missing_permission_offers_settings() {
+        var opened = false
+        home(HomeState(Phase.Off, paired = pc, missing = Missing(mic = true, network = true)),
+            HomeActions(openSettings = { opened = true }))
+        shows("Mic it needs permission")
+        rule.onNodeWithText("Microphone", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Nearby devices", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Open settings").performScrollTo().performClick()
+        assertTrue(opened)
+    }
+
+    @Test fun pairing_asks_about_the_code() {
+        var answer: Boolean? = null
+        rule.setContent {
+            MicTheme(dark = false) { PairingScreen(PairState("MY-PC", "361 408", false), { answer = it }) }
+        }
+        shows("MY-PC wants to connect", "361 408")
+        rule.onNodeWithText("It doesn't").performClick()
+        assertEquals(false, answer)
+    }
+
+    @Test fun pairing_answer_survives_rotation() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            MicTheme(dark = false) { PairingScreen(PairState("MY-PC", "361 408", false), {}) }
+        }
+        rule.onNodeWithText("It matches").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        shows("Now confirm the same code on MY-PC.")
+        rule.onNodeWithText("It matches").assertDoesNotExist()
+    }
+
+    @Test fun every_button_is_at_least_48dp() {
+        home(HomeState(Phase.Live, pc = "MY-PC", paired = pc))
+        val min = with(rule.density) { 48.dp.toPx() } - 0.5f
+        val nodes = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        assertTrue(nodes.size >= 4)
+        for (n in nodes) {
+            // Laid-out size, not on-screen bounds: buttons scrolled off the small test screen count too.
+            val size = n.size
+            assertTrue("${n.config} is ${size.width} x ${size.height}", size.width >= min && size.height >= min)
+        }
+    }
+}

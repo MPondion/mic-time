@@ -83,6 +83,13 @@ class MicService : Service() {
 
         private var instance: MicService? = null
 
+        /** Pair a PC was tapped while off: open pairing as soon as the engine runs. */
+        var pairWhenStarted = false
+
+        /** This phone's fingerprint from the last start, so the screen can show it while off. */
+        fun lastFingerprint(context: Context): String =
+            context.getSharedPreferences("mic", Context.MODE_PRIVATE).getString("fingerprint", "").orEmpty()
+
         // Only reachable while the service runs, so a plain start is allowed.
         private fun send(context: Context, action: String) {
             context.startService(intent(context, action))
@@ -177,6 +184,11 @@ class MicService : Service() {
             val started = PhoneMic.start(Vault.identity(this), name, saved)
             mic = started
             fingerprint = started.fingerprint()
+            getSharedPreferences("mic", MODE_PRIVATE).edit().putString("fingerprint", fingerprint).apply()
+            if (pairWhenStarted) {
+                pairWhenStarted = false
+                started.openPairing()
+            }
             announce(name, fingerprint)
             watchNetworks()
             reschedule()

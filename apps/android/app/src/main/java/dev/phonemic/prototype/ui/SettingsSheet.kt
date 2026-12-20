@@ -1,0 +1,56 @@
+package dev.phonemic.prototype.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import dev.phonemic.prototype.R
+
+@Composable
+fun SettingsContent(paired: List<PcRow>, fingerprint: String, version: String, forget: (PcRow) -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()
+            .padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(stringResource(R.string.settings), style = Type.title, color = p.text)
+        Text(stringResource(R.string.sheet_pcs), style = Type.state, color = p.muted)
+        if (paired.isEmpty()) Text(stringResource(R.string.sheet_none), style = Type.body, color = p.text)
+        for (pc in paired) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(pc.name, style = Type.button, color = p.text)
+                    Text(pc.fingerprint, style = Type.small, color = p.muted)
+                }
+                MicButton(stringResource(R.string.forget), { forget(pc) })
+            }
+        }
+        if (fingerprint.isNotEmpty()) {
+            Text(stringResource(R.string.sheet_phone), style = Type.state, color = p.muted)
+            Text(fingerprint, style = Type.body, color = p.text)
+        }
+        Text(stringResource(R.string.sheet_version, version), style = Type.small, color = p.muted)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(paired: List<PcRow>, fingerprint: String, version: String, forget: (PcRow) -> Unit, close: () -> Unit) {
+    val p = LocalPalette.current
+    ModalBottomSheet(onDismissRequest = close, containerColor = p.raised) {
+        SettingsContent(paired, fingerprint, version, forget)
+    }
+}

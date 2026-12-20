@@ -1,0 +1,9 @@
+<resources>
+    <!-- Plain window in the app's own surface colour, so opening does not flash another colour. -->
+    <style name="Mic" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/surface</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="surface">#F6F5F2</color>
+</resources>

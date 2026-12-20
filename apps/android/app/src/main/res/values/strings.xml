@@ -1,3 +1,50 @@
 <resources>
-    <string name="app_name">Phone mic (test)</string>
+    <string name="app_name">Mic it</string>
+    <string name="settings">Settings</string>
+
+    <string name="state_off">Off</string>
+    <string name="state_waiting">Waiting</string>
+    <string name="state_live">Live</string>
+    <string name="state_muted">Muted</string>
+
+    <string name="off_title">Ready when you are</string>
+    <string name="off_body">The microphone is closed until you tap Start.</string>
+    <string name="waiting_title">Waiting for your PC</string>
+    <string name="waiting_body">Open Mic it on your PC. Both need the same Wi-Fi.</string>
+    <string name="live_title">Live on %1$s</string>
+    <string name="live_body">Encrypted, on Wi-Fi.</string>
+    <string name="muted_title">Muted on %1$s</string>
+    <string name="muted_body">Your PC hears silence until you unmute.</string>
+    <string name="nopc_title">Pair your PC to begin</string>
+    <string name="nopc_body">Open Mic it on your PC and tap Pair a phone, then tap Pair a PC here.</string>
+    <string name="pairing_open">Pairing is open for two minutes. On your PC, tap Pair a phone.</string>
+
+    <string name="missing_title">Mic it needs permission</string>
+    <string name="missing_mic">Microphone, so your PC can hear you.</string>
+    <string name="missing_network">Nearby devices, so your PC can reach this phone on the Wi-Fi.</string>
+    <string name="open_settings">Open settings</string>
+
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="pair">Pair a PC</string>
+    <string name="stop_pairing">Stop pairing</string>
+
+    <string name="paired">Paired</string>
+    <string name="footer">Encrypted. This phone is %1$s.</string>
+    <string name="footer_new">Encrypted.</string>
+    <string name="footer_off">Your PC connects by itself once you tap Start.</string>
+
+    <string name="pair_title">%1$s wants to connect</string>
+    <string name="pair_ask">Does your PC show this code?</string>
+    <string name="pair_yes">It matches</string>
+    <string name="pair_no">It doesn\'t</string>
+    <string name="pair_confirm">Now confirm the same code on %1$s.</string>
+
+    <string name="sheet_pcs">Paired PCs</string>
+    <string name="sheet_none">No PC paired yet.</string>
+    <string name="forget">Forget</string>
+    <string name="sheet_phone">This phone</string>
+    <string name="sheet_version">Version %1$s</string>
 </resources>
