@@ -17,8 +17,8 @@ android {
         minSdk = 29
         // 37 adds a local-network permission. Raise it together with pairing (M3).
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.1.1"
         ndk { abiFilters += "arm64-v8a" }
     }
     // The release key stays outside the repository: a properties file with storeFile, storePassword,

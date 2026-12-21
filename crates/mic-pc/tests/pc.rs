@@ -76,6 +76,11 @@ fn bind_pair(port: u16) -> (TcpListener, UdpSocket) {
         match UdpSocket::bind(("127.0.0.1", picked)) {
             Ok(socket) => return (listener, socket),
             Err(e) if port == 0 => drop((listener, e)),
+            // Another test may be borrowing it for a moment.
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                drop(listener);
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
             Err(e) => panic!("UDP port {picked}: {e}"),
         }
     }

@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" alt="">
+
 # Mic Time
 
 **Your Android phone, as the microphone for your Windows PC.** Over your own Wi-Fi, encrypted, free and open source.

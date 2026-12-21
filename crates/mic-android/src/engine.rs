@@ -508,6 +508,22 @@ fn welcome_counted(
     Ok(())
 }
 
+/// Says no to a PC that may have sent its yes already. Closing with that
+/// unread would reset the connection and lose the no, so first wait a moment
+/// for the PC to hang up.
+fn refuse(
+    s: &mut Session,
+    tcp: &mut TcpStream,
+    why: Refusal,
+    shared: &Shared,
+) -> Result<(), LinkError> {
+    s.send_control(tcp, Control::Refuse(why))?;
+    let _ = tcp.shutdown(std::net::Shutdown::Write);
+    let mut rest = Deadline::new(tcp, Duration::from_secs(1), &shared.stop);
+    let _ = std::io::copy(&mut rest, &mut std::io::sink());
+    Ok(())
+}
+
 fn pair(
     s: &mut Session,
     tcp: &mut TcpStream,
@@ -544,7 +560,7 @@ fn pair(
         closed
     };
     if closed {
-        s.send_control(tcp, Control::Refuse(Refusal::PairingClosed))?;
+        refuse(s, tcp, Refusal::PairingClosed, shared)?;
         return Err(LinkError::Refused(Refusal::PairingClosed));
     }
     // An earlier refusal no longer applies once a pairing is under way.
@@ -561,7 +577,7 @@ fn pair(
     };
     if !yes {
         let why = door.failed_pairing();
-        s.send_control(tcp, Control::Refuse(why))?;
+        refuse(s, tcp, why, shared)?;
         return Err(LinkError::Refused(Refusal::PairingRejected));
     }
     s.send_control(tcp, Control::Confirm)?;

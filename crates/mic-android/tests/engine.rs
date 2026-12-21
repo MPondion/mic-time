@@ -582,7 +582,8 @@ fn a_paired_pc_connects_straight_after_a_flood_of_silent_connections() {
         "took {:?}",
         started.elapsed()
     );
-    let (statuses, _) = pc.talk(NORMAL, 200);
+    // Long enough for an answer on a PC busy with other tests.
+    let (statuses, _) = pc.talk(NORMAL, 1000);
     assert_eq!(statuses[0].state, PhoneState::Live);
 }
 
@@ -676,4 +677,39 @@ fn a_yes_counts_only_for_the_code_it_was_given_for() {
     assert!(phone.pc(&id).dial(&phone, |_, _| true).is_err());
     asked.join().unwrap();
     assert!(phone.door.known().is_empty());
+}
+
+/// The PC's yes may still be unread when the person at the phone says no.
+/// Hanging up on it would lose the refusal on the way.
+#[test]
+fn a_no_reaches_a_pc_that_had_already_said_yes() {
+    let phone = Phone::start(&[]);
+    phone.door.open_pairing();
+    let mut tcp = std::net::TcpStream::connect(phone.tcp).unwrap();
+    let intro = mic_link::Intro {
+        version: mic_link::VERSION,
+        name: "Test PC".into(),
+        session: 0,
+    };
+    let mut s = mic_link::connect(&mut tcp, &Identity::generate(), &intro).unwrap();
+    s.send_control(&mut tcp, mic_link::Control::Hello { knows_you: false })
+        .unwrap();
+    assert!(matches!(
+        s.recv_control(&mut tcp).unwrap(),
+        mic_link::Control::PairBegin
+    ));
+    let code = mic_link::pair_as_pc(&mut s, &mut tcp).unwrap();
+    s.send_control(&mut tcp, mic_link::Control::Confirm)
+        .unwrap();
+    while phone.door.pair_view().code.is_none() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    phone.door.answer(code, false);
+    std::thread::sleep(Duration::from_millis(400));
+    let got = s.recv_control(&mut tcp);
+    assert!(
+        matches!(got, Ok(mic_link::Control::Refuse(Refusal::PairingRejected))),
+        "{:?}",
+        got.err()
+    );
 }

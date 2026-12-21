@@ -2394,7 +2394,7 @@ dependencies = [
 
 [[package]]
 name = "mic-android"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "getrandom 0.3.4",
  "libc",
@@ -2410,7 +2410,7 @@ dependencies = [
 
 [[package]]
 name = "mic-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "mic-codec",
  "mic-core",
@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "mic-codec"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "mic-core",
  "opusic-c",
@@ -2432,11 +2432,11 @@ dependencies = [
 
 [[package]]
 name = "mic-core"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "mic-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "mic-android",
  "mic-codec",
@@ -2459,7 +2459,7 @@ dependencies = [
 
 [[package]]
 name = "mic-dsp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "mic-core",
  "nnnoiseless",
@@ -2469,7 +2469,7 @@ dependencies = [
 
 [[package]]
 name = "mic-link"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake2",
  "getrandom 0.3.4",
@@ -2478,7 +2478,7 @@ dependencies = [
 
 [[package]]
 name = "mic-net"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "mic-codec",
  "mic-core",
@@ -2486,7 +2486,7 @@ dependencies = [
 
 [[package]]
 name = "mic-pc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "mic-android",
  "mic-codec",
@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "mic-win"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "mic-core",
  "mic-net",

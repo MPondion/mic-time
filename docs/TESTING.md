@@ -257,3 +257,8 @@ Disconnect, window modes, tray actions and hotkeys: covered by tests with a made
 ## Beta 0.1, 2026-12-21
 
 The signed phone app and the release build of the Windows program were paired and used in a short real call on the Galaxy A54 and the Windows 11 PC: reported as working well. The only recorded break was a deliberate Stop and Start on the phone. The fix for growing delay has not been confirmed in a session of several hours.
+
+## 0.1.1, 2026-12-21
+
+- New app icons. The phone's reply was lost when the person tapped "doesn't match" after the PC had already said yes: the PC saw a dropped connection. Reproduced in a test, then fixed. Nothing was ever paired by it.
+- All suites pass while running at the same time, three times in a row.
