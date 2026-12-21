@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Output, View } from "./view";
+import type { Hotkey, Output, View, WindowMode } from "./view";
 
 type Commands = {
   view: [undefined, View];
@@ -11,11 +11,15 @@ type Commands = {
   set_effect: [{ name: string; value: string }, void];
   choose_output: [{ id: string; allowSpeakers: boolean }, void];
   set_quality: [{ name: string }, void];
+  disconnect: [undefined, void];
+  connect: [undefined, void];
   pair: [undefined, void];
   answer_pairing: [{ matches: boolean }, void];
   retry: [undefined, void];
   forget: [{ name: string }, void];
   set_start_with_windows: [{ on: boolean }, void];
+  set_window: [{ window: WindowMode }, void];
+  set_hotkey: [{ hotkey: Hotkey }, void];
   fit: [{ height: number }, void];
   hide: [undefined, void];
 };

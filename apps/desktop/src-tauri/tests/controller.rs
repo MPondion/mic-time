@@ -396,3 +396,30 @@ fn speakers_need_an_explicit_yes() {
     assert_eq!(store::output().unwrap().as_deref(), Some("speakers"));
     c.shut_down();
 }
+
+#[test]
+fn disconnecting_hangs_up_and_stays_that_way() {
+    let _turn = setup();
+    store::save_output("cable").unwrap();
+    let phone = paired_phone();
+    let c = controller();
+    wait_live(&c);
+
+    c.disconnect();
+    assert_eq!(c.view().screen, Screen::Disconnected);
+    let until = Instant::now() + Duration::from_secs(5);
+    while phone.shared.view.lock().unwrap().live {
+        assert!(Instant::now() < until, "the phone kept its microphone open");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Changing things meanwhile does not call the phone.
+    c.set_quality("high").unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(c.view().screen, Screen::Disconnected);
+    assert!(!phone.shared.view.lock().unwrap().live);
+
+    c.connect();
+    wait_live(&c);
+    c.shut_down();
+    phone.stop();
+}

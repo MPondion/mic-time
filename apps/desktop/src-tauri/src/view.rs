@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use crate::prefs::{Hotkey, WindowMode};
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
@@ -20,6 +22,20 @@ pub struct View {
     /// What to pick as the microphone in other programs.
     pub listen_to: Option<String>,
     pub start_with_windows: bool,
+    pub window: WindowMode,
+    pub hotkeys: Vec<Hotkey>,
+    pub connection: ConnectionView,
+}
+
+/// Breaks in the sound over the last hour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionView {
+    /// Nothing came from the phone.
+    pub network: u32,
+    /// This PC was too busy to play.
+    pub pc: u32,
+    pub longest_ms: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -34,6 +50,8 @@ pub enum Screen {
         missing: Option<String>,
     },
     NoPhone,
+    /// The person hung up.
+    Disconnected,
     Searching,
     Several {
         names: Vec<String>,
@@ -96,6 +114,7 @@ pub fn tray(v: &View) -> Tray {
         Screen::PhoneMuted => Tray::Muted,
         Screen::ChooseOutput { .. }
         | Screen::NoPhone
+        | Screen::Disconnected
         | Screen::Forgotten
         | Screen::Failed { .. }
         | Screen::MicFailed => Tray::Off,
@@ -140,6 +159,9 @@ mod tests {
             output: None,
             listen_to: None,
             start_with_windows: false,
+            window: WindowMode::Window,
+            hotkeys: vec![],
+            connection: ConnectionView::default(),
         }
     }
 
@@ -166,6 +188,7 @@ mod tests {
         for s in [
             Screen::ChooseOutput { missing: None },
             Screen::NoPhone,
+            Screen::Disconnected,
             Screen::Forgotten,
             Screen::Failed { why: "x".into() },
             Screen::MicFailed,

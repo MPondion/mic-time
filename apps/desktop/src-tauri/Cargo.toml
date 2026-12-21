@@ -21,10 +21,13 @@ mic-pc = { path = "../../../crates/mic-pc" }
 mic-win = { path = "../../../crates/mic-win" }
 # The panel's data as JSON (MIT/Apache).
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 # Window, tray and the panel's WebView (MIT/Apache). Stay on 2.x.
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 # "Start with Windows" (MIT/Apache).
 tauri-plugin-autostart = "2"
+# Hotkeys that work while another program is in front (MIT/Apache).
+tauri-plugin-global-shortcut = "2"
 # A second launch opens the panel of the first (MIT/Apache).
 tauri-plugin-single-instance = "2"
 
@@ -37,7 +40,6 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_
 # The real phone engine, run in-process as a fake phone.
 mic-android = { path = "../../../crates/mic-android" }
 mic-link = { path = "../../../crates/mic-link" }
-serde_json = "1"
 
 [lints]
 workspace = true

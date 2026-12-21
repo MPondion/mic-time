@@ -399,7 +399,11 @@ impl<D: FrameDecoder> Playout<D> {
                 // Counted from what is waiting right now. The averaged wait
                 // takes seconds to notice a backlog arriving.
                 let waiting = self.newest.map_or(0, |n| n - self.next) as f64 * frame_us;
-                let spare = if self.catching_up { frame_us } else { TOO_OLD_US };
+                let spare = if self.catching_up {
+                    frame_us
+                } else {
+                    TOO_OLD_US
+                };
                 self.catching_up = waiting > self.target + spare;
                 let too_long = self.catching_up;
                 if (too_long || (quiet && error > frame_us))

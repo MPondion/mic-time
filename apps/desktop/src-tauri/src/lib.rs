@@ -6,5 +6,6 @@ mod commands;
 pub mod controller;
 mod icons;
 mod place;
+pub mod prefs;
 pub mod shell;
 pub mod view;

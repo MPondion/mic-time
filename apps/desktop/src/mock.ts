@@ -2,7 +2,7 @@
 // ?mock=live&theme=dark. Only in development builds.
 
 import type { Host } from "./ipc";
-import type { Output, Screen, View } from "./view";
+import type { Hotkey, Output, Screen, View, WindowMode } from "./view";
 
 const cable: Output = {
   id: "cable",
@@ -25,6 +25,7 @@ const screens: Record<string, Screen> = {
   noCable: { kind: "chooseOutput", missing: null },
   missing: { kind: "chooseOutput", missing: cable.name },
   noPhone: { kind: "noPhone" },
+  disconnected: { kind: "disconnected" },
   searching: { kind: "searching" },
   several: { kind: "several", names: ["Galaxy A54", "Galaxy Tab S9"] },
   calling: { kind: "calling" },
@@ -67,6 +68,14 @@ export function mockView(name: string): View {
     output: chosen ? cable : null,
     listenTo: chosen ? "CABLE Output" : null,
     startWithWindows: false,
+    window: "window",
+    hotkeys: [
+      { action: "mute", keys: "Ctrl+Alt+M", on: true },
+      { action: "connect", keys: "Ctrl+Alt+K", on: false },
+      { action: "pair", keys: "Ctrl+Alt+P", on: false },
+      { action: "open", keys: "Ctrl+Alt+O", on: false },
+    ],
+    connection: { network: 3, pc: 0, longestMs: 620 },
   };
 }
 
@@ -111,6 +120,15 @@ export function mockHost(
     set_quality: (a: { name: string }) => change({ quality: a.name }),
     set_start_with_windows: (a: { on: boolean }) =>
       change({ startWithWindows: a.on }),
+    set_window: (a: { window: WindowMode }) => change({ window: a.window }),
+    set_hotkey: (a: { hotkey: Hotkey }) =>
+      change({
+        hotkeys: view.hotkeys.map((h) =>
+          h.action === a.hotkey.action ? a.hotkey : h,
+        ),
+      }),
+    disconnect: () => change(mockView("disconnected")),
+    connect: () => change(mockView("live")),
     pair: () => change(mockView("pairing")),
     answer_pairing: (a: { matches: boolean }) =>
       change(mockView(a.matches ? "live" : "noPhone")),

@@ -30,6 +30,12 @@ export const Sliders = () => (
   </svg>
 );
 
+export const Back = () => (
+  <svg {...line} width="18" height="18" strokeWidth="1.8">
+    <path d="M15 6l-6 6 6 6" />
+  </svg>
+);
+
 export const Close = () => (
   <svg {...line} width="18" height="18" strokeWidth="1.8">
     <path d="M6 6l12 12M18 6L6 18" />

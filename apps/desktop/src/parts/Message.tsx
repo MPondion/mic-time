@@ -11,7 +11,28 @@ export function Message({ host, screen }: { host: Host; screen: Screen }) {
       Pair a phone
     </button>
   );
+  const stop = (
+    <button className="button" onClick={() => void host.send("disconnect")}>
+      Stop looking
+    </button>
+  );
   switch (screen.kind) {
+    case "disconnected":
+      return (
+        <Notice
+          title="Disconnected"
+          actions={
+            <button
+              className="button main"
+              onClick={() => void host.send("connect")}
+            >
+              Connect
+            </button>
+          }
+        >
+          <p>Your phone's microphone is off until you connect again.</p>
+        </Notice>
+      );
     case "noPhone":
       return (
         <Notice title="Pair your phone" actions={pair}>
@@ -20,13 +41,13 @@ export function Message({ host, screen }: { host: Host; screen: Screen }) {
       );
     case "searching":
       return (
-        <Notice title="Looking for your phone" waiting>
+        <Notice title="Looking for your phone" waiting actions={stop}>
           <p>Press Start in the phone app. Both need the same Wi-Fi.</p>
         </Notice>
       );
     case "calling":
       return (
-        <Notice title="Calling your phone" waiting>
+        <Notice title="Calling your phone" waiting actions={stop}>
           <p>This takes a moment.</p>
         </Notice>
       );
@@ -73,13 +94,13 @@ export function Message({ host, screen }: { host: Host; screen: Screen }) {
       );
     case "lost":
       return (
-        <Notice title="Lost the phone" waiting>
+        <Notice title="Lost the phone" waiting actions={stop}>
           <p>Calling it again.</p>
         </Notice>
       );
     case "retrying":
       return (
-        <Notice title="Trying again" waiting>
+        <Notice title="Trying again" waiting actions={stop}>
           <p>{capital(screen.why)}.</p>
         </Notice>
       );

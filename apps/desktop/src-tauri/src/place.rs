@@ -38,6 +38,20 @@ pub fn panel(tray: Area, work: Area, size: (i32, i32), gap: i32) -> Area {
     }
 }
 
+/// Gives a window the person may have moved a new height. Its bottom edge
+/// stays, as when it stands by the tray, unless that would leave the screen.
+pub fn resize(now: Area, work: Area, size: (i32, i32)) -> Area {
+    let width = size.0.min(work.width).max(1);
+    let height = size.1.min(work.height).max(1);
+    let fit = |want: i32, start: i32, room: i32, len: i32| want.min(start + room - len).max(start);
+    Area {
+        x: fit(now.x, work.x, work.width, width),
+        y: fit(now.y + now.height - height, work.y, work.height, height),
+        width,
+        height,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +110,17 @@ mod tests {
             GAP,
         );
         assert_eq!((p.x, p.y), (1512 - 190, 900 - 12 - 300));
+    }
+
+    #[test]
+    fn a_moved_window_keeps_its_place_and_stays_on_the_screen() {
+        let work = area(0, 0, 1920, 1032);
+        let r = |now, h| resize(now, work, (380, h));
+        assert_eq!(r(area(300, 200, 380, 400), 500), area(300, 100, 380, 500));
+        assert_eq!(r(area(300, 200, 380, 400), 300), area(300, 300, 380, 300));
+        assert_eq!(r(area(300, 10, 380, 400), 700), area(300, 0, 380, 700));
+        assert_eq!(r(area(1800, 900, 380, 400), 400), area(1540, 632, 380, 400));
+        assert_eq!(r(area(0, 0, 380, 400), 2_000).height, 1032);
     }
 
     #[test]

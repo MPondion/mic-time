@@ -13,12 +13,14 @@ use mic_core::packet::FrameLen;
 use mic_core::playout::DelayPreset;
 use mic_dsp::{Preset, Settings as Effects, Steady};
 use mic_pc::discover::Nearby;
+use mic_pc::gaps::Cause;
 use mic_pc::pc::{Config, Pc, State, Target};
 use mic_pc::receiver::{Output, ReceiverConfig, Speakers};
 use mic_pc::{Result, effects, store};
 use mic_win::DeviceInfo;
 
-use crate::view::{EffectsView, OutputView, Screen, View, listen_to};
+use crate::prefs::Prefs;
+use crate::view::{ConnectionView, EffectsView, OutputView, Screen, View, listen_to};
 
 /// What the controller needs from the PC. Tests swap these.
 #[derive(Clone)]
@@ -48,6 +50,7 @@ enum Job {
     /// The engine says its output stopped: is the device still there?
     CheckOutput,
     SaveEffects,
+    Log(String),
     Quit(Sender<()>),
 }
 
@@ -58,6 +61,12 @@ struct Model {
     output: Option<DeviceInfo>,
     missing: Option<String>,
     has_phone: bool,
+    /// The person hung up. Nobody is called until they connect again or the
+    /// program restarts.
+    paused: bool,
+    /// Breaks in the sound over the last hour: when, why, and how long.
+    gaps: Vec<(Instant, Cause, u32)>,
+    prefs: Prefs,
     /// The person asked to pair, so the next call may.
     pairing: bool,
     muted: bool,
@@ -91,6 +100,9 @@ impl Controller {
             output: None,
             missing: None,
             has_phone: !store::phones().unwrap_or_default().is_empty(),
+            paused: false,
+            gaps: Vec::new(),
+            prefs: Prefs::load(),
             pairing: false,
             muted: false,
             effects: saved.map_or_else(Effects::default, |w| effects::from_words(&w)),
@@ -141,6 +153,16 @@ impl Controller {
             m.pairing = false;
             m.has_phone = true;
         }
+        for g in m.pc.as_ref().map(Pc::take_gaps).unwrap_or_default() {
+            m.gaps.push((Instant::now(), g.cause, g.ms));
+            let from = match g.cause {
+                Cause::Network => "nothing came from the phone (Wi-Fi or phone)",
+                Cause::Pc => "this PC was too busy to play",
+            };
+            let _ = self.jobs.send(Job::Log(format!("{} ms: {from}", g.ms)));
+        }
+        m.gaps
+            .retain(|g| g.0.elapsed() < Duration::from_secs(3_600));
         match s.as_ref().and_then(|s| s.delay_estimate_us) {
             None => m.delay = None,
             Some(us) if m.delay.is_none_or(|(at, _)| at.elapsed().as_secs() >= 1) => {
@@ -156,6 +178,8 @@ impl Controller {
             Screen::Failed { why: why.clone() }
         } else if !m.has_phone && !m.pairing {
             Screen::NoPhone
+        } else if m.paused {
+            Screen::Disconnected
         } else {
             s.as_ref()
                 .map_or(Screen::Searching, |s| screen(s.state.clone()))
@@ -178,6 +202,9 @@ impl Controller {
             listen_to: m.output.as_ref().and_then(|o| listen_to(&o.name)),
             output: m.output.as_ref().map(output_view),
             start_with_windows: m.start_with_windows,
+            window: m.prefs.window,
+            hotkeys: m.prefs.hotkeys.clone(),
+            connection: connection_view(&m.gaps),
         };
         (view, level)
     }
@@ -192,6 +219,14 @@ impl Controller {
         if let Some(pc) = &m.pc {
             pc.set_muted(muted);
         }
+    }
+
+    pub fn muted(&self) -> bool {
+        self.lock().muted
+    }
+
+    pub fn paused(&self) -> bool {
+        self.lock().paused
     }
 
     pub fn set_preset(&self, name: &str) -> Result<()> {
@@ -253,9 +288,37 @@ impl Controller {
         Ok(())
     }
 
+    /// Hangs up and stays that way until `connect` or `pair`.
+    pub fn disconnect(&self) {
+        let mut m = self.lock();
+        m.paused = true;
+        m.pairing = false;
+        self.restart(&mut m);
+    }
+
+    pub fn connect(&self) {
+        let mut m = self.lock();
+        if m.paused {
+            m.paused = false;
+            self.restart(&mut m);
+        }
+    }
+
+    pub fn prefs(&self) -> Prefs {
+        self.lock().prefs.clone()
+    }
+
+    /// Remembers these choices. The shell carries them out.
+    pub fn set_prefs(&self, prefs: Prefs) -> Result<()> {
+        prefs.save()?;
+        self.lock().prefs = prefs;
+        Ok(())
+    }
+
     /// Looks for a phone that has pairing open.
     pub fn pair(&self) {
         let mut m = self.lock();
+        m.paused = false;
         m.pairing = true;
         self.restart(&mut m);
     }
@@ -269,7 +332,9 @@ impl Controller {
     /// Starts over after a stop, pairing again if that is what stopped.
     pub fn retry(&self) {
         find_output(&self.options, &self.model);
-        self.restart(&mut self.lock());
+        let mut m = self.lock();
+        m.paused = false;
+        self.restart(&mut m);
     }
 
     /// Names of the paired phones.
@@ -318,6 +383,9 @@ fn work(options: &Options, model: &Mutex<Model>, todo: &Receiver<Job>) {
                 let e = model.lock().unwrap().effects;
                 let _ = store::save_effects(&effects::to_words(&e));
             }
+            Job::Log(line) => {
+                let _ = store::log_connection(&format!("{}  {line}", mic_win::local_time()));
+            }
             Job::Quit(done) => {
                 let pc = model.lock().unwrap().pc.take();
                 drop(pc);
@@ -333,7 +401,7 @@ fn start(options: &Options, m: &mut Model) {
     let Some(device) = m.output.clone() else {
         return;
     };
-    if !m.has_phone && !m.pairing {
+    if m.paused || (!m.has_phone && !m.pairing) {
         return;
     }
     let (output, speakers) = if options.null_output {
@@ -413,6 +481,15 @@ fn screen(state: State) -> Screen {
         State::Retrying(why) => Screen::Retrying { why },
         State::Forgotten => Screen::Forgotten,
         State::Failed(why) => Screen::Failed { why },
+    }
+}
+
+fn connection_view(gaps: &[(Instant, Cause, u32)]) -> ConnectionView {
+    let count = |cause| gaps.iter().filter(|g| g.1 == cause).count() as u32;
+    ConnectionView {
+        network: count(Cause::Network),
+        pc: count(Cause::Pc),
+        longest_ms: gaps.iter().map(|g| g.2).max().unwrap_or(0),
     }
 }
 

@@ -7,6 +7,8 @@ import type { Host } from "./ipc";
 import { mockHost } from "./mock";
 import { motion, setMotion } from "./motion";
 import { segments } from "./parts/Dial";
+import { pressed } from "./parts/Hotkeys";
+import { breaks } from "./parts/Settings";
 
 afterEach(cleanup);
 
@@ -24,6 +26,7 @@ test.each([
   ["noCable", "No virtual cable found"],
   ["missing", "Your output is gone"],
   ["noPhone", "Pair your phone"],
+  ["disconnected", "Disconnected"],
   ["searching", "Looking for your phone"],
   ["several", "More than one phone found"],
   ["calling", "Calling your phone"],
@@ -175,11 +178,10 @@ test("animations can be turned off, and that is remembered", async () => {
   expect(document.documentElement.style.getPropertyValue("--speed")).toBe("1.5");
 });
 
-test("without a choice, Windows decides whether things move", () => {
+test("things move until the person says otherwise", () => {
   localStorage.clear();
-  expect(motion()).toBe("normal");
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
-  expect(motion()).toBe("off");
+  expect(motion()).toBe("normal");
   setMotion("fast");
   expect(motion()).toBe("fast");
   vi.unstubAllGlobals();
@@ -209,11 +211,82 @@ test("picking another sound moves the sliders to its settings", async () => {
   await waitFor(() => expect(noise.value).toBe("100"));
 });
 
-test("Escape hides the panel", async () => {
+test("Escape hides a pop-up but not an ordinary window", async () => {
   const send = show("live");
   await button("Mute");
   await userEvent.keyboard("{Escape}");
+  expect(send).not.toHaveBeenCalledWith("hide");
+  await userEvent.click(await button("Settings"));
+  await userEvent.click(await button("Pop-up"));
+  expect(send).toHaveBeenCalledWith("set_window", { window: "popup" });
+  expect(screen.queryByRole("button", { name: /^Close/ })).toBeNull();
+  await userEvent.keyboard("{Escape}");
   expect(send).toHaveBeenCalledWith("hide");
+});
+
+test("the phone can be disconnected and connected again", async () => {
+  const send = show("live");
+  await userEvent.click(await button("Disconnect"));
+  expect(send).toHaveBeenCalledWith("disconnect");
+  await userEvent.click(await button("Connect"));
+  expect(send).toHaveBeenCalledWith("connect");
+  expect(await button("Mute")).toBeTruthy();
+});
+
+test.each(["searching", "calling", "lost", "retrying"])(
+  "%s can be stopped",
+  async (name) => {
+    const send = show(name);
+    await userEvent.click(await button("Stop looking"));
+    expect(send).toHaveBeenCalledWith("disconnect");
+  },
+);
+
+test("a hotkey is recorded from the keys pressed", async () => {
+  const send = show("live");
+  await userEvent.click(await button("Settings"));
+  await userEvent.click(await button("Set up hotkeys"));
+  await userEvent.click(await button(/Change Ctrl\+Alt\+K/));
+  await userEvent.keyboard("{Control>}{Shift>}[KeyJ]{/Shift}{/Control}");
+  expect(send).toHaveBeenCalledWith("set_hotkey", {
+    hotkey: { action: "connect", keys: "Ctrl+Shift+J", on: true },
+  });
+  // Escape leaves the keys as they were.
+  await userEvent.click(await button(/Change Ctrl\+Alt\+M/));
+  await userEvent.keyboard("{Escape}");
+  expect(await button(/Change Ctrl\+Alt\+M/)).toBeTruthy();
+});
+
+test("a refused hotkey says why", async () => {
+  const mock = mockHost("live");
+  const host = {
+    ...mock,
+    send: ((c: never, a: never) =>
+      c === "set_hotkey"
+        ? Promise.reject("Ctrl+Alt+M is taken by another program")
+        : mock.send(c, a)) as Host["send"],
+  };
+  render(<App host={host} />);
+  await userEvent.click(await button("Settings"));
+  await userEvent.click(await button("Set up hotkeys"));
+  await userEvent.click(screen.getByRole("switch", { name: /Mute/ }));
+  expect((await screen.findByRole("alert")).textContent).toContain("taken");
+});
+
+test("keys are named as the engine reads them", () => {
+  const none = { ctrlKey: false, altKey: false, shiftKey: false, metaKey: false };
+  expect(pressed({ ...none, code: "ControlLeft", ctrlKey: true })).toBeNull();
+  expect(pressed({ ...none, code: "Digit1", ctrlKey: true })).toBe("Ctrl+1");
+  expect(pressed({ ...none, code: "F9" })).toBe("F9");
+  expect(pressed({ ...none, code: "KeyK", metaKey: true })).toBe("Super+K");
+});
+
+test("breaks in the sound name their cause", () => {
+  expect(breaks({ network: 0, pc: 0, longestMs: 0 })).toMatch(/^No breaks/);
+  const wifi = breaks({ network: 3, pc: 0, longestMs: 620 });
+  expect(wifi).toMatch(/^3 times .*Wi-Fi.* 0\.6 s/);
+  expect(wifi).not.toMatch(/PC/);
+  expect(breaks({ network: 0, pc: 1, longestMs: 90 })).toMatch(/^Once this PC/);
 });
 
 test("the dial covers -60 dB to full scale", () => {

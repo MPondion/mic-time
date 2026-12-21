@@ -7,15 +7,11 @@ export type Motion = keyof typeof speeds;
 const KEY = "animations";
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
-const stillness = () =>
-  typeof matchMedia === "function" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** The person's choice. Until there is one, Windows' own setting decides. */
+/** The person's choice, in this program's own settings. */
 export function motion(): Motion {
   const saved = localStorage.getItem(KEY);
   if (saved && Object.hasOwn(speeds, saved)) return saved as Motion;
-  return stillness() ? "off" : "normal";
+  return "normal";
 }
 
 const apply = () =>

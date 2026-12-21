@@ -4,7 +4,8 @@ import { arrive, HELLO, time } from "./motion";
 import { Choice } from "./parts/Choice";
 import { Dial } from "./parts/Dial";
 import { FineTune } from "./parts/FineTune";
-import { Close, Mic, Sliders } from "./parts/icons";
+import { Hotkeys } from "./parts/Hotkeys";
+import { Back, Close, Mic, Sliders } from "./parts/icons";
 import { capital, Message } from "./parts/Message";
 import { OutputPicker } from "./parts/OutputPicker";
 import { Settings } from "./parts/Settings";
@@ -20,6 +21,7 @@ const notes: Record<string, string> = {
 const words: Record<Screen["kind"], string> = {
   chooseOutput: "Not set up",
   noPhone: "Not paired",
+  disconnected: "Off",
   searching: "Looking",
   several: "Looking",
   calling: "Calling",
@@ -71,6 +73,22 @@ function Controls({ host, view }: { host: Host; view: View }) {
   );
 }
 
+function PhoneRow({ host, name }: { host: Host; name: string }) {
+  return (
+    <section className="section">
+      <div className="row">
+        <span>
+          <span className="quiet">Microphone </span>
+          <strong>{name}</strong>
+        </span>
+        <button className="link" onClick={() => void host.send("disconnect")}>
+          Disconnect
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function PlayingInto({ view, onChange }: { view: View; onChange: () => void }) {
   if (!view.output) return null;
   const name = shortName(view.output.name);
@@ -104,7 +122,9 @@ function PlayingInto({ view, onChange }: { view: View; onChange: () => void }) {
 
 export function App({ host }: { host: Host }) {
   const [view, setView] = useState<View | null>(null);
-  const [page, setPage] = useState<"main" | "settings" | "output">("main");
+  const [page, setPage] = useState<
+    "main" | "settings" | "output" | "hotkeys"
+  >("main");
   const [hello, setHello] = useState(() => time(1) > 0);
   const panel = useRef<HTMLElement>(null);
 
@@ -115,6 +135,7 @@ export function App({ host }: { host: Host }) {
   }, [host]);
 
   const kind = view?.screen.kind;
+  const popup = view?.window === "popup";
   // These two need an answer, whatever was open.
   const urgent = kind === "pairing" || kind === "chooseOutput";
   useEffect(() => {
@@ -125,9 +146,11 @@ export function App({ host }: { host: Host }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") void host.send("hide");
     };
+    // An ordinary window does not vanish on Escape.
+    if (!popup) return;
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [host]);
+  }, [host, popup]);
 
   // The window is as tall as the panel. An observer alone is not enough: it
   // sleeps while the window is hidden, and the window waits for this to show.
@@ -183,6 +206,14 @@ export function App({ host }: { host: Host }) {
   const connected =
     ["live", "phoneMuted", "micFailed"].includes(screen.kind);
   const shown = urgent ? "main" : page;
+  const titles = {
+    main: "Mic Time",
+    settings: "Settings",
+    output: "Mic Time",
+    hotkeys: "Hotkeys",
+  };
+  // The bar at the top moves the window. A popup has its place by the tray.
+  const grip = popup ? {} : { "data-tauri-drag-region": true };
   // A new key is a new screen, which fades in. Muting on the phone is not one.
   const scene = screen.kind === "phoneMuted" ? "live" : screen.kind;
 
@@ -199,10 +230,10 @@ export function App({ host }: { host: Host }) {
           <Mic slashed={false} />
         </div>
       )}
-      <header className="head">
-        <div className="who">
-          <h1>{shown === "settings" ? "Settings" : "Mic it"}</h1>
-          <p className="quiet">
+      <header className="head" {...grip}>
+        <div className="who" {...grip}>
+          <h1 {...grip}>{titles[shown]}</h1>
+          <p className="quiet" {...grip}>
             {view.phone && connected
               ? `${view.phone} on Wi-Fi, encrypted`
               : "No phone connected"}
@@ -215,9 +246,23 @@ export function App({ host }: { host: Host }) {
           <button
             className="icon-button"
             aria-label={shown === "main" ? "Settings" : "Back"}
-            onClick={() => setPage(shown === "main" ? "settings" : "main")}
+            onClick={() =>
+              setPage(
+                shown === "main" || shown === "hotkeys" ? "settings" : "main",
+              )
+            }
           >
-            {shown === "main" ? <Sliders /> : <Close />}
+            {shown === "main" ? <Sliders /> : <Back />}
+          </button>
+        )}
+        {!popup && (
+          <button
+            className="icon-button"
+            aria-label="Close, keep running"
+            title="Close. The sound keeps going."
+            onClick={() => void host.send("hide")}
+          >
+            <Close />
           </button>
         )}
       </header>
@@ -227,11 +272,15 @@ export function App({ host }: { host: Host }) {
         <Settings
           host={host}
           view={view}
+          onHotkeys={() => setPage("hotkeys")}
           onPair={() => {
             setPage("main");
             void host.send("pair");
           }}
         />
+      )}
+      {shown === "hotkeys" && (
+        <Hotkeys host={host} hotkeys={view.hotkeys} />
       )}
       {shown === "output" && (
         <OutputPicker
@@ -256,6 +305,9 @@ export function App({ host }: { host: Host }) {
             <Message host={host} screen={screen} />
           )}
           </div>
+          {connected && view.phone && (
+            <PhoneRow host={host} name={view.phone} />
+          )}
           {screen.kind !== "pairing" && (
             <PlayingInto view={view} onChange={() => setPage("output")} />
           )}

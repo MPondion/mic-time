@@ -3,6 +3,7 @@
 export type Screen =
   | { kind: "chooseOutput"; missing: string | null }
   | { kind: "noPhone" }
+  | { kind: "disconnected" }
   | { kind: "searching" }
   | { kind: "several"; names: string[] }
   | { kind: "calling" }
@@ -27,6 +28,17 @@ export type Effects = {
   bypass: boolean;
 };
 
+export type WindowMode = "popup" | "pinned" | "window";
+
+export type Hotkey = {
+  action: "mute" | "connect" | "pair" | "open";
+  keys: string;
+  on: boolean;
+};
+
+/** Breaks in the sound over the last hour. */
+export type Connection = { network: number; pc: number; longestMs: number };
+
 export type View = {
   screen: Screen;
   phone: string | null;
@@ -38,6 +50,9 @@ export type View = {
   output: Output | null;
   listenTo: string | null;
   startWithWindows: boolean;
+  window: WindowMode;
+  hotkeys: Hotkey[];
+  connection: Connection;
 };
 
 /** Device names carry the maker in brackets: "Speakers (Realtek Audio)". */

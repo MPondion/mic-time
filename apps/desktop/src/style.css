@@ -712,6 +712,30 @@ button,
   text-decoration-color: var(--text);
 }
 
+.hotkey {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.hotkey > .row {
+  width: 100%;
+}
+
+.keys {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--well);
+  font-weight: 600;
+}
+
+.keys:hover {
+  border-color: var(--text);
+}
+
 /* Devices */
 
 .devices {

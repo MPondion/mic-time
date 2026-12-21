@@ -4,6 +4,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::controller::Controller;
+use crate::prefs::{Hotkey, WindowMode};
 use crate::shell::{self, Shell};
 use crate::view::{OutputView, View};
 
@@ -52,6 +53,26 @@ pub fn choose_output(c: State<'_, Controller>, id: &str, allow_speakers: bool) -
 #[tauri::command(async)]
 pub fn set_quality(c: State<'_, Controller>, name: &str) -> Answer<()> {
     c.set_quality(name).map_err(say)
+}
+
+#[tauri::command(async)]
+pub fn disconnect(c: State<'_, Controller>) {
+    c.disconnect();
+}
+
+#[tauri::command(async)]
+pub fn connect(c: State<'_, Controller>) {
+    c.connect();
+}
+
+#[tauri::command(async)]
+pub fn set_window(app: AppHandle, window: WindowMode) -> Answer<()> {
+    shell::set_window(&app, window)
+}
+
+#[tauri::command(async)]
+pub fn set_hotkey(app: AppHandle, hotkey: Hotkey) -> Answer<()> {
+    shell::set_hotkey(&app, hotkey)
 }
 
 #[tauri::command(async)]
