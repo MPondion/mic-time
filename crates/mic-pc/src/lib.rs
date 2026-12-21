@@ -8,6 +8,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 pub mod discover;
 pub mod effects;
+pub mod gaps;
 pub mod pc;
 pub mod receiver;
 pub mod store;

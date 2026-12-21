@@ -333,7 +333,9 @@ fn open(
     Ok((client, info))
 }
 
-fn raise_priority() {
+/// Asks Windows to run this thread ahead of ordinary programs, as it does for
+/// audio. For threads that sleep most of the time.
+pub fn raise_priority() {
     let mut task = 0;
     // SAFETY: plain call with a static string and a valid out pointer. Windows
     // undoes it when the thread ends. Failure only means normal priority.
@@ -374,6 +376,16 @@ fn on_com_thread<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'stat
     })
     .join()
     .map_err(|_| "audio query crashed")?
+}
+
+/// The local date and time, like "2026-12-21 14:03:09".
+pub fn local_time() -> String {
+    // SAFETY: only returns a value.
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+    )
 }
 
 /// Encrypts secrets so only this Windows user on this PC can read them (DPAPI).

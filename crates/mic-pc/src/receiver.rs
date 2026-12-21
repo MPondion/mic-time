@@ -17,6 +17,7 @@ use mic_net::Status;
 use mic_win::{DeviceInfo, Stream};
 
 use crate::Result;
+use crate::gaps::{Gap, Gaps};
 
 /// Where the audio goes.
 pub enum Output {
@@ -98,6 +99,7 @@ pub struct Receiver {
     muted: Arc<AtomicBool>,
     /// Loudest sample written since last asked, as `f32` bits.
     out_peak: Arc<AtomicU32>,
+    gaps: Arc<Gaps>,
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
 }
@@ -125,7 +127,15 @@ impl Receiver {
         let address = socket.local_addr()?;
         let (queue, packets) = rtrb::RingBuffer::<Datagram>::new(128);
         let stop = Arc::new(AtomicBool::new(false));
-        let mut threads = vec![network(socket, queue, clock, link, stop.clone())];
+        let gaps = Arc::new(Gaps::default());
+        let mut threads = vec![network(
+            socket,
+            queue,
+            clock,
+            link,
+            gaps.clone(),
+            stop.clone(),
+        )];
 
         let (chain, controls, mut speakers) = mic_dsp::chain(cfg.effects);
         let meter = controls.meter.clone();
@@ -157,6 +167,7 @@ impl Receiver {
             slowest: Arc::new(AtomicU64::new(0)),
             muted: Arc::new(AtomicBool::new(false)),
             out_peak: Arc::new(AtomicU32::new(0)),
+            gaps: gaps.clone(),
         };
         let (stats, slowest, muted, out_peak) = (
             fill.stats.clone(),
@@ -211,6 +222,7 @@ impl Receiver {
             meter,
             muted,
             out_peak,
+            gaps,
             stop,
             threads,
         };
@@ -238,6 +250,11 @@ impl Receiver {
     /// Loudest sample played since the last call, after mute.
     pub fn out_peak(&self) -> f32 {
         f32::from_bits(self.out_peak.swap(0, Ordering::Relaxed))
+    }
+
+    /// Breaks in the sound since the last call, and what caused them.
+    pub fn take_gaps(&self) -> Vec<Gap> {
+        self.gaps.take()
     }
 
     pub fn failure(&self) -> Option<String> {
@@ -295,9 +312,12 @@ fn network(
     mut queue: rtrb::Producer<Datagram>,
     clock: Instant,
     link: Option<Arc<Link>>,
+    gaps: Arc<Gaps>,
     stop: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     std::thread::spawn(move || {
+        // A game that keeps every core busy must not make packets wait here.
+        mic_win::raise_priority();
         let mut data = [0; MAX_PACKET];
         let mut opened = [0; MAX_DATAGRAM];
         while !stop.load(Ordering::Relaxed) {
@@ -307,6 +327,7 @@ fn network(
             };
             let at = micros(clock);
             let Some(link) = &link else {
+                gaps.arrived(at);
                 let _ = queue.push(Datagram { at, len, data });
                 continue;
             };
@@ -329,6 +350,7 @@ fn network(
                 link.answered(s, at);
                 continue;
             }
+            gaps.arrived(at);
             let _ = queue.push(Datagram {
                 at,
                 len,
@@ -347,6 +369,7 @@ struct Fill {
     slowest: Arc<AtomicU64>,
     muted: Arc<AtomicBool>,
     out_peak: Arc<AtomicU32>,
+    gaps: Arc<Gaps>,
 }
 
 impl Fill {
@@ -354,6 +377,7 @@ impl Fill {
         let mut playout = Playout::new(decoder, self.delay, period_us);
         move |out: &mut [f32]| {
             let began = micros(self.clock);
+            self.gaps.played(began);
             while let Ok(d) = self.packets.pop() {
                 if let Ok(p) = AudioPacket::parse(&d.data[..d.len]) {
                     playout.push(&p, d.at);

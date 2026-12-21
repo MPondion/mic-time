@@ -526,7 +526,9 @@ fn an_impostor_is_not_played_and_does_not_stop_the_search() {
         // The impostor leaves; the real phone is found without any help.
         *AT.lock().unwrap() = Some(nearby(real.port));
         let mut seen = vec![];
-        wait_for(&pc, Duration::from_secs(10), &mut seen, |s| s.state == State::Live);
+        wait_for(&pc, Duration::from_secs(10), &mut seen, |s| {
+            s.state == State::Live
+        });
         pc.stop();
     }
     real.stop();

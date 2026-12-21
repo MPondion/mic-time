@@ -247,6 +247,15 @@ impl Pc {
         }
     }
 
+    /// Breaks in the sound since the last call, and what caused them.
+    pub fn take_gaps(&self) -> Vec<crate::gaps::Gap> {
+        let receiver = self.inner.receiver.lock().unwrap();
+        receiver
+            .as_ref()
+            .map(Receiver::take_gaps)
+            .unwrap_or_default()
+    }
+
     /// Playout, effect and delay figures while the phone is answering.
     pub fn report(&self) -> Option<String> {
         let (s, _, trip) = self.inner.fresh()?;

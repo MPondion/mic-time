@@ -25,6 +25,31 @@ fn folder() -> Result<PathBuf> {
     Ok(base)
 }
 
+/// One of the program's own settings files, if it exists.
+pub fn text(name: &str) -> Result<Option<String>> {
+    read_optional(name)
+}
+
+pub fn save_text(name: &str, text: &str) -> Result<()> {
+    Ok(std::fs::write(folder()?.join(name), text)?)
+}
+
+/// Adds a line to `connection.log`, which stays on this PC. When it is full,
+/// the old one is kept once and a new one begins.
+pub fn log_connection(line: &str) -> Result<()> {
+    use std::io::Write;
+    let folder = folder()?;
+    let path = folder.join("connection.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 200_000) {
+        std::fs::rename(&path, folder.join("connection.old.log"))?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    Ok(writeln!(file, "{line}")?)
+}
+
 /// The effect settings saved by the last connect, as typed words.
 pub fn effects() -> Result<Option<String>> {
     read_optional("effects.txt")
