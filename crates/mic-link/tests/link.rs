@@ -303,3 +303,23 @@ fn a_stranger_cannot_skip_pairing_by_saying_welcome() {
     stranger.join().unwrap();
     assert!(matches!(r, Err(Error::Stranger)), "let in: {}", r.is_ok());
 }
+
+#[test]
+fn names_cannot_hide_or_reverse_characters() {
+    for (sent, shown) in [
+        ("Liam's PC", "Liam's PC"),
+        ("PC\u{202e}live\u{200b}\r\n\t", "PClive"),
+        ("\u{200b} ", "Unnamed device"),
+        ("Büro-PC 日本", "Büro-PC 日本"),
+    ] {
+        let (mut pc, mut phone) = sockets();
+        let side = thread::spawn(move || {
+            accept(&mut phone, &Identity::generate(), &intro("Phone", 1))
+                .unwrap()
+                .peer
+                .name
+        });
+        connect(&mut pc, &Identity::generate(), &intro(sent, 0)).unwrap();
+        assert_eq!(side.join().unwrap(), shown);
+    }
+}

@@ -400,6 +400,33 @@ pub fn serve(listener: TcpListener, door: Arc<Door>, shared: Arc<Shared>) {
     }
 }
 
+/// Reads with one deadline for everything, so a stranger who sends a byte now
+/// and then cannot hold a place for minutes.
+struct Hurry<'a> {
+    tcp: &'a mut TcpStream,
+    until: Instant,
+}
+
+impl std::io::Read for Hurry<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        self.tcp.set_read_timeout(Some(left))?;
+        self.tcp.read(buf)
+    }
+}
+
+impl std::io::Write for Hurry<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.tcp.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.tcp.flush()
+    }
+}
+
 fn welcome(tcp: TcpStream, door: &Door, shared: &Shared) -> Result<(), LinkError> {
     let mut counted = true;
     let r = welcome_counted(tcp, door, shared, &mut counted);
@@ -423,11 +450,16 @@ fn welcome_counted(
         name: door.name.clone(),
         session: random_u32(),
     };
-    let mut s = mic_link::accept(&mut tcp, &door.identity, &intro)?;
-    let knows_me = match s.recv_control(&mut tcp)? {
+    let mut hurry = Hurry {
+        tcp: &mut tcp,
+        until: Instant::now() + HANDSHAKE_WITHIN,
+    };
+    let mut s = mic_link::accept(&mut hurry, &door.identity, &intro)?;
+    let knows_me = match s.recv_control(&mut hurry)? {
         Control::Hello { knows_you } => knows_you,
         _ => return Err(LinkError::Malformed),
     };
+    tcp.set_read_timeout(Some(HANDSHAKE_WITHIN))?;
     let key = s.peer_key;
     let busy = |door: &Door| {
         let a = door.active.lock().unwrap();

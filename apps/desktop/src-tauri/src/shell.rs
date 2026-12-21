@@ -69,7 +69,7 @@ fn tooltip(v: &View) -> String {
         Tray::Live => format!("live from {}", v.phone.as_deref().unwrap_or("your phone")),
         Tray::Muted => "muted".into(),
     };
-    format!("Mic it: {state}")
+    format!("Mic Time: {state}")
 }
 
 pub fn run() {
@@ -337,7 +337,7 @@ pub fn open(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let made = WebviewWindowBuilder::new(&app, PANEL, WebviewUrl::default())
-            .title("Mic it")
+            .title("Mic Time")
             .inner_size(WIDTH, 480.0)
             .decorations(false)
             .resizable(false)

@@ -82,7 +82,7 @@ export function OutputPicker({ host, missing, onCancel, onChosen }: Props) {
         )}
         {!cable && (
           <p>
-            Mic it plays your voice into a virtual audio device so other apps
+            Mic Time plays your voice into a virtual audio device so other apps
             can hear it. Install one, then press Look again.
           </p>
         )}

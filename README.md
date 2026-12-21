@@ -1,4 +1,4 @@
-# Mic it
+# Mic Time
 
 Turns an Android phone into a microphone for a Windows PC, over Wi-Fi. Free and open source. Everything stays on your own network: no accounts, no cloud, no telemetry, no paywalls or time limits.
 
@@ -17,7 +17,7 @@ Turns an Android phone into a microphone for a Windows PC, over Wi-Fi. Free and 
 You need Windows 10 or 11, a virtual audio cable (any you like), and an Android 10 or newer phone.
 
 1. Build and install the phone app from `apps/android`, then tap **Start** and **Pair a PC**.
-2. Build the Windows app (see Building) and start `target/release/mic-it.exe`. It lives in the tray. Choose your cable, then **Pair a phone**.
+2. Build the Windows app (see Building) and start `target/release/mic-time.exe`. It lives in the tray. Choose your cable, then **Pair a phone**.
 3. Check that both screens show the same code, and confirm on both.
 4. Pick the cable's other end as the microphone in your call app.
 

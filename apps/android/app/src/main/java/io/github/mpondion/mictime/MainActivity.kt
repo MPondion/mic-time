@@ -1,4 +1,4 @@
-package dev.phonemic.prototype
+package io.github.mpondion.mictime
 
 import android.Manifest
 import android.content.Intent
@@ -19,27 +19,28 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import dev.phonemic.prototype.ui.DEFAULT_MOTION
-import dev.phonemic.prototype.ui.Demo
-import dev.phonemic.prototype.ui.LocalMotion
-import dev.phonemic.prototype.ui.Mark
-import dev.phonemic.prototype.ui.Motion
-import dev.phonemic.prototype.ui.spec
-import dev.phonemic.prototype.ui.HomeActions
-import dev.phonemic.prototype.ui.HomeScreen
-import dev.phonemic.prototype.ui.HomeState
-import dev.phonemic.prototype.ui.MicTheme
-import dev.phonemic.prototype.ui.Missing
-import dev.phonemic.prototype.ui.PairState
-import dev.phonemic.prototype.ui.PairingScreen
-import dev.phonemic.prototype.ui.PcRow
-import dev.phonemic.prototype.ui.Phase
-import dev.phonemic.prototype.ui.SettingsSheet
+import io.github.mpondion.mictime.ui.DEFAULT_MOTION
+import io.github.mpondion.mictime.ui.Demo
+import io.github.mpondion.mictime.ui.LocalMotion
+import io.github.mpondion.mictime.ui.Mark
+import io.github.mpondion.mictime.ui.Motion
+import io.github.mpondion.mictime.ui.spec
+import io.github.mpondion.mictime.ui.HomeActions
+import io.github.mpondion.mictime.ui.HomeScreen
+import io.github.mpondion.mictime.ui.HomeState
+import io.github.mpondion.mictime.ui.MicTheme
+import io.github.mpondion.mictime.ui.Missing
+import io.github.mpondion.mictime.ui.PairState
+import io.github.mpondion.mictime.ui.PairingScreen
+import io.github.mpondion.mictime.ui.PcRow
+import io.github.mpondion.mictime.ui.Phase
+import io.github.mpondion.mictime.ui.SettingsSheet
 
 /** Hosts the screens and connects them to MicService. */
 class MainActivity : ComponentActivity() {
@@ -63,6 +64,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Another app's window over a button must not collect the tap that confirms a pairing.
+        window.decorView.filterTouchesWhenObscured = true
         motion = Motion.saved(this)
         val demo = intent.getStringExtra("demo")?.takeIf { debuggable }
         setContent {
@@ -76,6 +79,10 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         MicService.visible = true
+        readStored()
+    }
+
+    private fun readStored() {
         stored = Vault.pcs(this).map { PcRow(it.name, it.fingerprint) }
     }
 
@@ -137,6 +144,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun LiveHome(running: Running?) {
         val now = running?.now
+        // A PC paired since the app opened is still paired after Stop.
+        LaunchedEffect(running == null) { readStored() }
         val paired = running?.saved?.map { PcRow(it.name, it.fingerprint) } ?: stored
         val state = HomeState(
             phase = when {
@@ -160,9 +169,20 @@ class MainActivity : ComponentActivity() {
                 version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
                 motion = motion,
                 choose = ::choose,
-                forget = { row -> running?.saved?.firstOrNull { it.name == row.name && it.fingerprint == row.fingerprint }?.let(MicService::forget) },
+                forget = ::forget,
                 close = { sheet = false },
             )
+        }
+    }
+
+    private fun forget(row: PcRow) {
+        val running = MicService.running
+        if (running == null) {
+            Vault.forget(this, row.name, row.fingerprint)
+            readStored()
+        } else {
+            running.saved.firstOrNull { it.name == row.name && it.fingerprint == row.fingerprint }
+                ?.let(MicService::forget)
         }
     }
 

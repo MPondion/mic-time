@@ -109,7 +109,7 @@ The phone app, unchanged by this work, measured on the A54 while streaming: abou
 
 ## Desktop app, 2026-12-18 to 2026-12-20
 
-The real `mic-it.exe` on one Windows 11 PC (1920x1080 at 125%), with the fake phone. Not yet with a real phone or in a real call.
+The real `mic-time.exe` on one Windows 11 PC (1920x1080 at 125%), with the fake phone. Not yet with a real phone or in a real call.
 
 **Works:** first run, choosing an output, pairing with the code, live, mute, presets, Fine-tune, settings, forgetting a phone, opening and closing from the tray, staying open while a code shows, sleeping while hidden. 108 workspace tests and 31 panel tests pass. Every screen was also looked at on made-up data in light, dark, High Contrast colours and 150% text: nothing cut off.
 

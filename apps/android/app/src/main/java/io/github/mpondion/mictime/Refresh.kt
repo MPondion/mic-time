@@ -1,4 +1,4 @@
-package dev.phonemic.prototype
+package io.github.mpondion.mictime
 
 /** How often the service looks at the engine. Nothing is redrawn unless it changed. */
 object Refresh {

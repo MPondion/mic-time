@@ -1,6 +1,6 @@
 # M5: the interfaces
 
-Status: proposed 2026-12-18, waiting for Liam's approval. The look was approved the same day from the sketch canvas ("Mic it, interface sketch").
+Status: proposed 2026-12-18, waiting for Liam's approval. The look was approved the same day from the sketch canvas ("Mic Time, interface sketch").
 
 ## Why
 

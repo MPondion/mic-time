@@ -1,4 +1,4 @@
-package dev.phonemic.prototype.ui
+package io.github.mpondion.mictime.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -20,7 +20,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import dev.phonemic.prototype.R
+import io.github.mpondion.mictime.R
 import androidx.compose.ui.res.stringResource
 
 /** Start-up mark: the dial's 270° arc draws itself around the microphone, then `done` is called. */

@@ -1,4 +1,4 @@
-package dev.phonemic.prototype.ui
+package io.github.mpondion.mictime.ui
 
 import android.content.Context
 import androidx.compose.animation.core.Animatable
@@ -32,7 +32,7 @@ enum class Motion(val scale: Float) {
     }
 }
 
-/** Until chosen: Normal, even when Android's own animations are off (Liam, 2026-12-20). */
+/** Until chosen: Normal, even when Android's own animations are off. */
 val DEFAULT_MOTION = Motion.Normal
 
 /** The desktop app's easing, cubic-bezier(0.2, 0, 0, 1): quick start, long soft landing. */

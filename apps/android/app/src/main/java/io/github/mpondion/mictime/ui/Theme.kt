@@ -1,4 +1,4 @@
-package dev.phonemic.prototype.ui
+package io.github.mpondion.mictime.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -16,7 +16,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import dev.phonemic.prototype.R
+import io.github.mpondion.mictime.R
 
 @Immutable
 data class Palette(

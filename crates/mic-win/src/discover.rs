@@ -47,7 +47,7 @@ struct Partial {
 
 #[derive(Default)]
 struct Heard {
-    /// By full instance name, like "Galaxy._micit._tcp.local".
+    /// By full instance name, like "Galaxy._mictime._tcp.local".
     instances: HashMap<String, Partial>,
     /// Host name to address, from A records.
     hosts: HashMap<String, Ipv4Addr>,
@@ -126,7 +126,7 @@ unsafe extern "system" fn on_heard(
     }
 }
 
-/// Asks the network for `service` (like "_micit._tcp.local") and collects
+/// Asks the network for `service` (like "_mictime._tcp.local") and collects
 /// what answers within `wait`.
 pub fn browse(service: &str, wait: Duration) -> Result<Vec<Found>> {
     let heard = Arc::new(Mutex::new(Heard::default()));
@@ -268,7 +268,7 @@ unsafe extern "system" fn registered(
     }
 }
 
-/// `instance` is the full name, like "Test phone._micit._tcp.local".
+/// `instance` is the full name, like "Test phone._mictime._tcp.local".
 /// Windows announces this PC's own addresses with it.
 pub fn advertise(instance: &str, port: u16, props: &[(&str, &str)]) -> Result<Advert> {
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0]).collect() };

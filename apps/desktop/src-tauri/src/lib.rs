@@ -1,4 +1,4 @@
-//! Mic it for Windows. `Controller` owns the engine and its settings and knows
+//! Mic Time for Windows. `Controller` owns the engine and its settings and knows
 //! nothing about windows or the tray; `shell` around it only shows what it
 //! says and passes clicks on.
 

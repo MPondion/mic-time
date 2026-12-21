@@ -3,7 +3,7 @@ name = "mic-pc"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The PC side of Mic it: finds, pairs and plays the phone. Shared by mic-cli and the desktop app."
+description = "The PC side of Mic Time: finds, pairs and plays the phone. Shared by mic-cli and the desktop app."
 
 [dependencies]
 mic-core = { path = "../mic-core" }

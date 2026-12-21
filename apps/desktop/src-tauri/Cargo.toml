@@ -3,13 +3,13 @@ name = "mic-desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Mic it for Windows: a tray app around mic-pc."
+description = "Mic Time for Windows: a tray app around mic-pc."
 
 [lib]
 name = "mic_desktop"
 
 [[bin]]
-name = "mic-it"
+name = "mic-time"
 path = "src/main.rs"
 
 [dependencies]

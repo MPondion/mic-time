@@ -1,4 +1,4 @@
-package dev.phonemic.prototype
+package io.github.mpondion.mictime
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -18,7 +18,7 @@ import uniffi.mic_android.generateIdentity
  * The PC list holds public keys only.
  */
 object Vault {
-    private const val ALIAS = "phonemic-identity"
+    private const val ALIAS = "mictime-identity"
     private const val GCM = "AES/GCM/NoPadding"
 
     fun identity(context: Context): ByteArray {
@@ -69,6 +69,10 @@ object Vault {
                 }.getOrNull() ?: return@mapNotNull null
                 SavedPc(key, parts[1], parts[2])
             }
+
+    /** Forgets one PC while the engine is off. */
+    fun forget(context: Context, name: String, fingerprint: String) =
+        savePcs(context, pcs(context).filterNot { it.name == name && it.fingerprint == fingerprint })
 
     fun savePcs(context: Context, pcs: List<SavedPc>) {
         val text = pcs.joinToString("") { pc ->

@@ -1,4 +1,4 @@
-package dev.phonemic.prototype.ui
+package io.github.mpondion.mictime.ui
 
 /** Made-up states for layout checks (debug builds only): `adb shell am start ... --es demo live`. */
 object Demo {

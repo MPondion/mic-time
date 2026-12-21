@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "phone-mic"
+rootProject.name = "mic-time"
 include(":app")

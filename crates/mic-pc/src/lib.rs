@@ -1,4 +1,4 @@
-//! The PC side of Mic it, shared by `mic-cli` and the desktop app: the key
+//! The PC side of Mic Time, shared by `mic-cli` and the desktop app: the key
 //! store, effect settings, the audio receiver, finding phones, and the
 //! supervisor that connects, pairs and reconnects. Audio never leaves native
 //! code; a UI reads snapshots and calls methods.

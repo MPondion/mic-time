@@ -581,3 +581,23 @@ fn a_paired_pc_connects_straight_after_a_flood_of_silent_connections() {
     let (statuses, _) = pc.talk(NORMAL, 200);
     assert_eq!(statuses[0].state, PhoneState::Live);
 }
+
+/// One byte every so often must not hold a place at the door for minutes.
+#[test]
+fn a_stranger_who_dribbles_bytes_is_cut_off() {
+    use std::io::Write;
+    let phone = Phone::start(&[]);
+    let mut tcp = std::net::TcpStream::connect(phone.tcp).unwrap();
+    let began = Instant::now();
+    let cut_off = loop {
+        // Never a complete message: the length says 1,000 bytes.
+        if tcp.write_all(&[0xE8]).is_err() {
+            break true;
+        }
+        if began.elapsed() > Duration::from_secs(9) {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    assert!(cut_off, "still connected after 9 s");
+}

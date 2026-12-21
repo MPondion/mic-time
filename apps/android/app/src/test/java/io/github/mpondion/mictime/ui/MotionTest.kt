@@ -1,4 +1,4 @@
-package dev.phonemic.prototype.ui
+package io.github.mpondion.mictime.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

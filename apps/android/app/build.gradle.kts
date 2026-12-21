@@ -7,12 +7,12 @@ plugins {
 }
 
 android {
-    namespace = "dev.phonemic.prototype"
+    namespace = "io.github.mpondion.mictime"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     buildToolsVersion = "37.0.0"
     defaultConfig {
         // Placeholder. The real ID is chosen with the app's name.
-        applicationId = "dev.phonemic.prototype"
+        applicationId = "io.github.mpondion.mictime"
         minSdk = 29
         // 37 adds a local-network permission. Raise it together with pairing (M3).
         targetSdk = 37

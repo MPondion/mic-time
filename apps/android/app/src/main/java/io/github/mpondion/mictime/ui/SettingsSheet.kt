@@ -1,4 +1,4 @@
-package dev.phonemic.prototype.ui
+package io.github.mpondion.mictime.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +12,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -19,7 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.phonemic.prototype.R
+import io.github.mpondion.mictime.R
 
 @Composable
 fun SettingsContent(
@@ -31,6 +35,8 @@ fun SettingsContent(
     forget: (PcRow) -> Unit,
 ) {
     val p = LocalPalette.current
+    // Forgetting means pairing again, so it takes a second tap.
+    var sure by remember { mutableStateOf<PcRow?>(null) }
     Column(
         Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
@@ -59,7 +65,11 @@ fun SettingsContent(
                     Text(pc.name, style = Type.button, color = p.text)
                     Text(pc.fingerprint, style = Type.small, color = p.muted)
                 }
-                MicButton(stringResource(R.string.forget), { forget(pc) })
+                if (sure == pc) {
+                    MicButton(stringResource(R.string.forget_sure), { sure = null; forget(pc) }, main = true)
+                } else {
+                    MicButton(stringResource(R.string.forget), { sure = pc })
+                }
             }
         }
         if (fingerprint.isNotEmpty()) {

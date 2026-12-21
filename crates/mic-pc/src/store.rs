@@ -19,7 +19,7 @@ fn read_optional(name: &str) -> Result<Option<String>> {
 fn folder() -> Result<PathBuf> {
     let base = std::env::var_os("MIC_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("PhoneMic")))
+        .or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("MicTime")))
         .ok_or("cannot find the AppData folder")?;
     std::fs::create_dir_all(&base)?;
     Ok(base)

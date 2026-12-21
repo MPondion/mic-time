@@ -1,4 +1,4 @@
-package dev.phonemic.prototype
+package io.github.mpondion.mictime
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -109,7 +109,7 @@ class MicService : Service() {
     private var watching: ConnectivityManager.NetworkCallback? = null
     private var announced: NsdManager.RegistrationListener? = null
     private lateinit var wake: PowerManager.WakeLock
-    private lateinit var wifi: WifiManager.WifiLock
+    private lateinit var wifi: List<WifiManager.WifiLock>
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -149,11 +149,14 @@ class MicService : Service() {
             NotificationChannel(CHANNEL, "Microphone", NotificationManager.IMPORTANCE_LOW),
         )
         wake = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "phonemic:live")
-        wifi = getSystemService(WifiManager::class.java)
-            .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "phonemic:live")
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mictime:live")
+        // Low latency works only while the screen is on. Up to Android 13 the older mode also keeps
+        // the Wi-Fi awake with the screen off; later versions treat it as low latency.
+        @Suppress("DEPRECATION")
+        val modes = listOf(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, WifiManager.WIFI_MODE_FULL_HIGH_PERF)
+        wifi = modes.map { getSystemService(WifiManager::class.java).createWifiLock(it, "mictime:live") }
         wake.setReferenceCounted(false)
-        wifi.setReferenceCounted(false)
+        wifi.forEach { it.setReferenceCounted(false) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -217,7 +220,7 @@ class MicService : Service() {
         shown = state
         if (now.live) {
             wake.acquire()
-            wifi.acquire()
+            wifi.forEach { it.acquire() }
         } else {
             release()
         }
@@ -250,14 +253,14 @@ class MicService : Service() {
 
     private fun release() {
         if (wake.isHeld) wake.release()
-        if (wifi.isHeld) wifi.release()
+        wifi.filter { it.isHeld }.forEach { it.release() }
     }
 
     /** Lets the PC find this phone without typing its address. */
     private fun announce(name: String, fingerprint: String) {
         val info = NsdServiceInfo().apply {
             serviceName = name
-            serviceType = "_micit._tcp"
+            serviceType = "_mictime._tcp"
             port = 47801
             setAttribute("id", fingerprint)
             setAttribute("v", "1")

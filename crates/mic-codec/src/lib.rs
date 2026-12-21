@@ -187,7 +187,8 @@ mod tests {
                 let t = i as f32 / 48_000.0;
                 ((t * 220.0 * std::f32::consts::TAU).sin() * 0.3
                     + (t * 1_330.0 * std::f32::consts::TAU).sin() * 0.1)
-                    * (1.0 + (t * 3.0 * std::f32::consts::TAU).sin()) / 2.0
+                    * (1.0 + (t * 3.0 * std::f32::consts::TAU).sin())
+                    / 2.0
             })
             .collect();
         let (mut total, mut output, mut bytes) = (0, Vec::new(), [0; MAX_AUDIO]);
@@ -216,7 +217,10 @@ mod tests {
             let (size, err) = sized_round_trip(e);
             assert!(err < 0.03, "complexity {c}: error {err}");
             let ratio = size as f32 / base as f32;
-            assert!((0.9..=1.1).contains(&ratio), "complexity {c}: size ratio {ratio}");
+            assert!(
+                (0.9..=1.1).contains(&ratio),
+                "complexity {c}: size ratio {ratio}"
+            );
         }
     }
 

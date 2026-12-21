@@ -1,4 +1,4 @@
-package dev.phonemic.prototype.ui
+package io.github.mpondion.mictime.ui
 
 /** Plain state for the screens. MainActivity builds it from MicService; the demo builds it from made-up data. */
 enum class Phase { Off, Waiting, Live, Muted }

@@ -1,4 +1,4 @@
-package dev.phonemic.prototype.ui
+package io.github.mpondion.mictime.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
@@ -28,7 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.phonemic.prototype.R
+import io.github.mpondion.mictime.R
 
 /** Words for the state line, title and line below it. */
 private data class Words(val state: String, val title: String, val body: String)

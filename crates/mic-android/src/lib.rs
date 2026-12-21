@@ -229,10 +229,29 @@ impl Drop for PhoneMic {
     }
 }
 
+/// Marks the packets as voice (DSCP EF), so the phone's Wi-Fi sends them ahead
+/// of downloads. Only a request: networks that ignore it work as before.
+#[cfg(target_os = "android")]
+fn voice_first(socket: &UdpSocket) {
+    use std::os::fd::AsRawFd;
+    let tos: libc::c_int = 0xB8;
+    // SAFETY: the socket is open, and the pointer and size describe `tos`.
+    unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::IPPROTO_IP,
+            libc::IP_TOS,
+            (&raw const tos).cast(),
+            size_of_val(&tos) as libc::socklen_t,
+        )
+    };
+}
+
 #[cfg(target_os = "android")]
 fn listen(socket: &UdpSocket, shared: &Shared, door: &Door) {
     // SAFETY: plain system call on this thread. If refused, we run at normal priority.
     unsafe { libc::setpriority(libc::PRIO_PROCESS as _, 0, -16) };
+    voice_first(socket);
     engine::run(socket, &aaudio::PhoneMicrophone, shared, door);
 }
 

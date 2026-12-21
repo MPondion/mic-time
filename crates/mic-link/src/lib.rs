@@ -27,7 +27,7 @@ pub const VERSION: u8 = 1;
 pub const PORT: u16 = 47_801;
 /// What the phone announces on the local network (mDNS / DNS-SD), with TXT
 /// properties `id` (its fingerprint) and `v` (this protocol version).
-pub const SERVICE: &str = "_micit._tcp";
+pub const SERVICE: &str = "_mictime._tcp";
 /// How long each person has to compare the pairing codes. Both sides give up
 /// after this, so neither is left waiting for an answer that cannot come.
 pub const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
@@ -247,9 +247,24 @@ impl Intro {
         let name = std::str::from_utf8(name).map_err(|_| Error::Malformed)?;
         Ok(Intro {
             version,
-            name: name.to_owned(),
+            name: readable(name),
             session: u32::from_le_bytes(*session),
         })
+    }
+}
+
+/// A name as it may be shown. Hidden and direction-changing characters could
+/// make one device look like another on the pairing screen.
+fn readable(name: &str) -> String {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let clean: String = name.chars().filter(|c| !hidden(*c)).collect();
+    match clean.trim() {
+        "" => "Unnamed device".into(),
+        n => n.into(),
     }
 }
 

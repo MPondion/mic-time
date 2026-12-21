@@ -1,10 +1,11 @@
-package dev.phonemic.prototype.ui
+package io.github.mpondion.mictime.ui
 
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -41,7 +42,7 @@ class ScreensTest {
 
     @Test fun waiting_offers_stop() {
         home(HomeState(Phase.Waiting, paired = pc))
-        shows("Waiting", "Waiting for your PC", "Open Mic it on your PC. Both need the same Wi-Fi.")
+        shows("Waiting", "Waiting for your PC", "Open Mic Time on your PC. Both need the same Wi-Fi.")
         rule.onNodeWithText("Stop").assertHasClickAction()
     }
 
@@ -74,7 +75,7 @@ class ScreensTest {
         var opened = false
         home(HomeState(Phase.Off, paired = pc, missing = Missing(mic = true, network = true)),
             HomeActions(openSettings = { opened = true }))
-        shows("Mic it needs permission")
+        shows("Mic Time needs permission")
         rule.onNodeWithText("Microphone", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Nearby devices", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Open settings").performScrollTo().performClick()
@@ -136,6 +137,23 @@ class ScreensTest {
     }
 
     @Config(qualifiers = "w320dp-h640dp", fontScale = 2.0f)
+    @Test fun forgetting_a_pc_takes_a_second_tap() {
+        var gone: PcRow? = null
+        val pc = PcRow("MY-PC", "B3-70")
+        rule.setContent { MicTheme(dark = false) { SettingsContent(listOf(pc), "", "0.1", Motion.Normal, {}) { gone = it } } }
+        rule.onNodeWithText("Forget").performScrollTo().performClick()
+        assertEquals(null, gone)
+        rule.onNodeWithText("Yes, forget it").performClick()
+        assertEquals(pc, gone)
+    }
+
+    @Test fun the_settings_button_has_a_name_for_screen_readers() {
+        var opened = false
+        home(HomeState(Phase.Off), HomeActions(openSheet = { opened = true }))
+        rule.onNodeWithContentDescription("Settings").performClick()
+        assertTrue(opened)
+    }
+
     @Test fun paired_buttons_stack_at_large_text() {
         rule.setContent {
             MicTheme(dark = false) { PairingScreen(PairState("MY-PC", "361 408", false), {}) }
