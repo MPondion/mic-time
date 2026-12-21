@@ -22,6 +22,12 @@ const MAX_CORRECTION: f64 = 0.002;
 const GAIN: f64 = 200e-6 / 1_000.0;
 /// Give up and wait for a fresh start after this much concealed audio.
 const MAX_STALL_US: i64 = 60_000;
+/// Sound this much older than needed is dropped, even in mid-word: a short jump
+/// is easier to talk over than seconds of lag after the Wi-Fi hiccuped.
+const TOO_OLD_US: f64 = 20_000.0;
+/// Most frames dropped while filling one buffer. Each still runs through the
+/// decoder and effects, which must not make the sound card wait.
+const MAX_SKIPS: u32 = 8;
 const QUIET: f32 = 0.004;
 const BLEND: usize = 96;
 
@@ -145,6 +151,8 @@ pub struct Playout<D> {
     scratch: [f32; MAX_FRAME_SAMPLES],
     last_sample: f32,
     blend: bool,
+    /// Dropping a backlog. Goes on until the delay is right again.
+    catching_up: bool,
     stats: Stats,
 }
 
@@ -178,6 +186,7 @@ impl<D: FrameDecoder> Playout<D> {
             scratch: [0.0; MAX_FRAME_SAMPLES],
             last_sample: 0.0,
             blend: false,
+            catching_up: false,
             stats: Stats::default(),
         }
     }
@@ -333,6 +342,7 @@ impl<D: FrameDecoder> Playout<D> {
 
     fn stop(&mut self) {
         self.playing = false;
+        self.catching_up = false;
         self.stalled = 0;
         self.wait = None;
         self.spread = Spread::new();
@@ -366,6 +376,7 @@ impl<D: FrameDecoder> Playout<D> {
     fn next_frame(&mut self) {
         let n = self.frame.samples();
         let frame_us = self.frame.micros() as f64;
+        let mut skips = 0;
         loop {
             let i = self.slot(self.next);
             if self.slots[i].seq == self.next {
@@ -385,8 +396,17 @@ impl<D: FrameDecoder> Playout<D> {
 
                 let error = self.wait.map_or(0.0, |w| w - self.target);
                 let quiet = self.scratch[..n].iter().all(|s| s.abs() < QUIET);
-                let too_long = error > 4.0 * frame_us + 20_000.0;
-                if (too_long || (quiet && error > frame_us)) && self.has(self.next) {
+                // Counted from what is waiting right now. The averaged wait
+                // takes seconds to notice a backlog arriving.
+                let waiting = self.newest.map_or(0, |n| n - self.next) as f64 * frame_us;
+                let spare = if self.catching_up { frame_us } else { TOO_OLD_US };
+                self.catching_up = waiting > self.target + spare;
+                let too_long = self.catching_up;
+                if (too_long || (quiet && error > frame_us))
+                    && skips < MAX_SKIPS
+                    && self.has(self.next)
+                {
+                    skips += 1;
                     self.shift_wait(-frame_us);
                     self.stats.skipped += 1;
                     self.blend = true;
