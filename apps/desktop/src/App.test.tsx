@@ -28,7 +28,7 @@ test.each([
   ["noPhone", "Pair your phone"],
   ["disconnected", "Disconnected"],
   ["searching", "Looking for your phone"],
-  ["several", "More than one phone found"],
+  ["several", "Which phone?"],
   ["calling", "Calling your phone"],
   ["pairing", "Does your phone show this code?"],
   ["micFailed", "The phone can't open its microphone"],
@@ -111,7 +111,7 @@ test("forgetting a phone needs a second yes", async () => {
   await userEvent.click(await button("Forget Galaxy A54"));
   expect(send).not.toHaveBeenCalledWith("forget", expect.anything());
   await userEvent.click(await button("Yes, forget it"));
-  expect(send).toHaveBeenCalledWith("forget", { name: "Galaxy A54" });
+  expect(send).toHaveBeenCalledWith("forget", { id: "3F-A0-12-9C" });
 });
 
 test("a pairing code replaces whatever page was open", async () => {
@@ -241,6 +241,12 @@ test.each(["searching", "calling", "lost", "retrying"])(
     expect(send).toHaveBeenCalledWith("disconnect");
   },
 );
+
+test("one of several phones can be picked", async () => {
+  const send = show("several");
+  await userEvent.click(await button(/Tab S9/));
+  expect(send).toHaveBeenCalledWith("pick_phone", { id: "71-0B-E4-5D" });
+});
 
 test("a hotkey is recorded from the keys pressed", async () => {
   const send = show("live");

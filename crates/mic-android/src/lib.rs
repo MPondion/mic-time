@@ -144,9 +144,14 @@ impl PhoneMic {
         self.door.close_pairing();
     }
 
-    /// The person compared the codes: true if they match.
-    pub fn answer_pairing(&self, matches: bool) {
-        self.door.answer(matches);
+    /// The person compared `code`, as the snapshot showed it: true if it
+    /// matches. Ignored if that code is no longer the current one.
+    pub fn answer_pairing(&self, code: String, matches: bool) {
+        if let Some((c, _)) = self.door.pair_view().code
+            && mic_link::show_code(c) == code
+        {
+            self.door.answer(c, matches);
+        }
     }
 
     /// Every paired PC, including one paired just now. Save this list.

@@ -53,6 +53,18 @@ struct Heard {
     hosts: HashMap<String, Ipv4Addr>,
 }
 
+/// Far more phones than any network has. Stops a flood of made-up ones.
+const MAX_INSTANCES: usize = 32;
+
+impl Heard {
+    fn instance(&mut self, name: String) -> Option<&mut Partial> {
+        if self.instances.len() >= MAX_INSTANCES && !self.instances.contains_key(&name) {
+            return None;
+        }
+        Some(self.instances.entry(name).or_default())
+    }
+}
+
 fn text(p: PWSTR) -> String {
     if p.is_null() {
         return String::new();
@@ -83,14 +95,16 @@ unsafe extern "system" fn on_heard(
         match DNS_TYPE(r.wType) {
             DNS_TYPE_PTR => {
                 let shown = text(unsafe { r.Data.PTR.pNameHost });
-                let p = h.instances.entry(key(&shown)).or_default();
-                p.shown = shown.trim_end_matches('.').to_owned();
+                if let Some(p) = h.instance(key(&shown)) {
+                    p.shown = shown.trim_end_matches('.').to_owned();
+                }
             }
             DNS_TYPE_SRV => {
                 let srv = unsafe { &r.Data.SRV };
-                let p = h.instances.entry(name).or_default();
-                p.target = Some(key(&text(srv.pNameTarget)));
-                p.port = Some(srv.wPort);
+                if let Some(p) = h.instance(name) {
+                    p.target = Some(key(&text(srv.pNameTarget)));
+                    p.port = Some(srv.wPort);
+                }
             }
             DNS_TYPE_TEXT => {
                 let txt = unsafe { &r.Data.TXT };
@@ -100,8 +114,7 @@ unsafe extern "system" fn on_heard(
                         txt.dwStringCount as usize,
                     )
                 };
-                let p = h.instances.entry(name).or_default();
-                p.props = strings
+                let props = strings
                     .iter()
                     .filter_map(|s| {
                         let s = text(*s);
@@ -109,11 +122,16 @@ unsafe extern "system" fn on_heard(
                         Some((k.to_owned(), v.to_owned()))
                     })
                     .collect();
+                if let Some(p) = h.instance(name) {
+                    p.props = props;
+                }
             }
             DNS_TYPE_A => {
                 // Stored in network byte order.
                 let ip = unsafe { r.Data.A.IpAddress };
-                h.hosts.insert(name, Ipv4Addr::from(u32::from_be(ip)));
+                if h.hosts.len() < MAX_INSTANCES || h.hosts.contains_key(&name) {
+                    h.hosts.insert(name, Ipv4Addr::from(u32::from_be(ip)));
+                }
             }
             _ => {}
         }
@@ -154,23 +172,32 @@ pub fn browse(service: &str, wait: Duration) -> Result<Vec<Found>> {
     unsafe { DnsServiceBrowseCancel(&cancel) };
 
     let h = heard.lock().unwrap();
+    // Usually the address comes only from asking Windows to resolve. All at
+    // once, so many announcements take no longer than one.
+    let resolved: HashMap<&String, Ipv4Addr> = std::thread::scope(|s| {
+        let asked: Vec<_> = h
+            .instances
+            .iter()
+            .filter(|(_, p)| p.port.is_some())
+            .filter(|(_, p)| p.target.as_ref().is_some_and(|t| !h.hosts.contains_key(t)))
+            .map(|(i, p)| {
+                let name = if p.shown.is_empty() { i } else { &p.shown };
+                (i, s.spawn(move || resolve(name)))
+            })
+            .collect();
+        asked
+            .into_iter()
+            .filter_map(|(i, t)| Some((i, t.join().ok()??)))
+            .collect()
+    });
     let suffix = format!(".{}", key(service));
     let mut found = Vec::new();
     for (instance, p) in &h.instances {
         let (Some(target), Some(port)) = (&p.target, p.port) else {
             continue;
         };
-        let addr = match h.hosts.get(target) {
-            Some(a) => IpAddr::V4(*a),
-            // Usually the address comes only from asking Windows to resolve.
-            None => match resolve(if p.shown.is_empty() {
-                instance
-            } else {
-                &p.shown
-            }) {
-                Some(a) => IpAddr::V4(a),
-                None => continue,
-            },
+        let Some(addr) = h.hosts.get(target).or_else(|| resolved.get(instance)) else {
+            continue;
         };
         let shown = if p.shown.is_empty() {
             instance
@@ -185,7 +212,7 @@ pub fn browse(service: &str, wait: Duration) -> Result<Vec<Found>> {
         };
         found.push(Found {
             name: name.to_owned(),
-            addr,
+            addr: IpAddr::V4(*addr),
             port,
             props: p.props.clone(),
         });

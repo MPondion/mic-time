@@ -54,7 +54,7 @@ pub enum Screen {
     Disconnected,
     Searching,
     Several {
-        names: Vec<String>,
+        phones: Vec<PhoneView>,
     },
     Calling,
     Pairing {
@@ -72,6 +72,13 @@ pub enum Screen {
     Failed {
         why: String,
     },
+}
+
+/// A phone, paired or nearby. Two can have the same name, never the same id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PhoneView {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -197,7 +204,7 @@ mod tests {
         }
         for s in [
             Screen::Searching,
-            Screen::Several { names: vec![] },
+            Screen::Several { phones: vec![] },
             Screen::Calling,
             Screen::Lost,
             Screen::Retrying { why: "x".into() },

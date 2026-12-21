@@ -1,6 +1,6 @@
 use std::net::IpAddr;
 
-use mic_pc::discover::{Choice, Nearby, choose};
+use mic_pc::discover::{Choice, Group, Nearby, choose, group};
 
 fn phone(name: &str, addr: &str, paired: bool) -> Nearby {
     Nearby {
@@ -62,4 +62,47 @@ fn several_candidates_are_all_named() {
 fn a_phone_announcing_a_public_address_is_not_called() {
     let found = [phone("Galaxy", "8.8.8.8", true)];
     assert!(matches!(choose(&found, false), Choice::NotLocal(_)));
+}
+
+#[test]
+fn copies_of_one_phone_are_all_worth_a_call() {
+    let real = phone("Galaxy", "192.168.1.21", true);
+    let copy = Nearby {
+        addr: "192.168.1.66".parse().unwrap(),
+        ..real.clone()
+    };
+    let found = [
+        copy.clone(),
+        real.clone(),
+        phone("Moto", "192.168.1.9", false),
+    ];
+    assert_eq!(
+        group(&found, true, true, None),
+        Group::Same(vec![copy, real])
+    );
+    assert_eq!(
+        group(&[phone("Galaxy", "8.8.8.8", true)], true, true, None),
+        Group::None
+    );
+}
+
+#[test]
+fn pairing_offers_every_phone_until_one_is_picked() {
+    let found = [
+        phone("Galaxy", "192.168.1.21", true),
+        phone("Moto", "192.168.1.9", false),
+    ];
+    assert_eq!(
+        group(&found, false, false, None),
+        Group::Several(found.to_vec())
+    );
+    assert_eq!(
+        group(&found, false, false, Some("Moto-id")),
+        Group::Same(vec![found[1].clone()])
+    );
+    // The command line calls its paired phone without asking.
+    assert_eq!(
+        group(&found, false, true, None),
+        Group::Same(vec![found[0].clone()])
+    );
 }

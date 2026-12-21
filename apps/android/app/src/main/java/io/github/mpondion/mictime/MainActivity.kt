@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         MicService.visible = true
         readStored()
+        // Back from Android's settings, where the permission may have been granted.
+        if (missing != null) missing = lacking()
     }
 
     private fun readStored() {
@@ -91,11 +93,16 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun startIfAllowed() {
+    /** What the app may not do yet, or null when it can start. */
+    private fun lacking(): Missing? {
         val granted = { p: String -> checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED }
         val mic = !granted(Manifest.permission.RECORD_AUDIO)
         val network = asksLocalNetwork && !granted(localNetwork)
-        missing = if (mic || network) Missing(mic, network) else null
+        return if (mic || network) Missing(mic, network) else null
+    }
+
+    private fun startIfAllowed() {
+        missing = lacking()
         if (missing == null) MicService.start(this) else MicService.pairWhenStarted = false
     }
 
@@ -137,7 +144,7 @@ class MainActivity : ComponentActivity() {
         val now = running?.now
         val pairing = now?.takeIf { it.pairCode.isNotEmpty() }?.let { PairState(it.pairWith, it.pairCode, it.pairWaiting) }
         Sliding(pairing) { pair ->
-            if (pair != null) PairingScreen(pair) { MicService.answerPairing(it) } else LiveHome(running)
+            if (pair != null) PairingScreen(pair) { MicService.answerPairing(pair.code, it) } else LiveHome(running)
         }
     }
 

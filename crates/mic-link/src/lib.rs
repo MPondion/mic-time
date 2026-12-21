@@ -620,6 +620,64 @@ pub struct Connected {
     pub newly_paired: bool,
 }
 
+/// A connection with one deadline for everything read, so a device that sends
+/// a byte now and then cannot hold it for minutes. Also gives up within a
+/// tenth of a second once `stop` is set.
+pub struct Deadline<'a> {
+    tcp: &'a mut std::net::TcpStream,
+    until: std::time::Instant,
+    stop: &'a std::sync::atomic::AtomicBool,
+}
+
+impl<'a> Deadline<'a> {
+    pub fn new(
+        tcp: &'a mut std::net::TcpStream,
+        within: std::time::Duration,
+        stop: &'a std::sync::atomic::AtomicBool,
+    ) -> Self {
+        Self {
+            tcp,
+            until: std::time::Instant::now() + within,
+            stop,
+        }
+    }
+}
+
+impl Read for Deadline<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::ErrorKind;
+        loop {
+            if self.stop.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(ErrorKind::ConnectionAborted.into());
+            }
+            let left = self
+                .until
+                .saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            let look = left.min(std::time::Duration::from_millis(100));
+            self.tcp.set_read_timeout(Some(look))?;
+            match self.tcp.read(buf) {
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                r => return r,
+            }
+        }
+    }
+}
+
+impl Write for Deadline<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.tcp.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.tcp.flush()
+    }
+}
+
+/// Every step that needs no person must be done within this.
+pub const STEP_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The whole PC side of connecting: TCP, handshake, and pairing when either
 /// side does not know the other. `knows` says whether a phone key is saved;
 /// `confirm` shows the code and returns whether the person says it matches.
@@ -628,36 +686,51 @@ pub fn dial(
     me: &Identity,
     name: &str,
     knows: impl Fn(&[u8; 32]) -> bool,
+    confirm: impl FnMut(u32, &str) -> bool,
+) -> Result<Connected> {
+    static NEVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    dial_until(to, me, name, knows, confirm, &NEVER)
+}
+
+/// [`dial`], given up soon after `stop` is set.
+pub fn dial_until(
+    to: std::net::SocketAddr,
+    me: &Identity,
+    name: &str,
+    knows: impl Fn(&[u8; 32]) -> bool,
     mut confirm: impl FnMut(u32, &str) -> bool,
+    stop: &std::sync::atomic::AtomicBool,
 ) -> Result<Connected> {
     use std::time::Duration;
     let mut tcp = std::net::TcpStream::connect_timeout(&to, Duration::from_secs(3))?;
     tcp.set_nodelay(true)?;
-    // The phone may wait a minute for its person to compare the codes.
-    tcp.set_read_timeout(Some(Duration::from_secs(70)))?;
     let intro = Intro {
         version: VERSION,
         name: name.into(),
         session: 0,
     };
-    let mut session = connect(&mut tcp, me, &intro)?;
+    let mut soon = Deadline::new(&mut tcp, STEP_WITHIN, stop);
+    let mut session = connect(&mut soon, me, &intro)?;
     let knows_you = knows(&session.peer_key);
-    session.send_control(&mut tcp, Control::Hello { knows_you })?;
+    session.send_control(&mut soon, Control::Hello { knows_you })?;
     let mut newly_paired = false;
     loop {
-        match session.recv_control(&mut tcp)? {
+        let mut soon = Deadline::new(&mut tcp, STEP_WITHIN, stop);
+        match session.recv_control(&mut soon)? {
             // Our own list decides, never the other side's word.
             Control::Welcome if knows_you || newly_paired => break,
             Control::Welcome => return Err(Error::Stranger),
             Control::Refuse(r) => return Err(Error::Refused(r)),
             Control::PairBegin if !newly_paired => {
-                let code = pair_as_pc(&mut session, &mut tcp)?;
+                let code = pair_as_pc(&mut session, &mut soon)?;
                 if !confirm(code, &session.peer.name.clone()) {
                     session.send_control(&mut tcp, Control::Refuse(Refusal::PairingRejected))?;
                     return Err(Error::Refused(Refusal::PairingRejected));
                 }
                 session.send_control(&mut tcp, Control::Confirm)?;
-                match session.recv_control(&mut tcp)? {
+                // The person at the phone may still be comparing the codes.
+                let mut person = Deadline::new(&mut tcp, ANSWER_WITHIN + STEP_WITHIN * 2, stop);
+                match session.recv_control(&mut person)? {
                     Control::Confirm => newly_paired = true,
                     Control::Refuse(r) => return Err(Error::Refused(r)),
                     _ => return Err(Error::Malformed),

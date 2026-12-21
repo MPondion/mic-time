@@ -53,6 +53,47 @@ pub fn search(wait: Duration) -> Result<Vec<Nearby>> {
         .collect())
 }
 
+/// Whom to call, for a program that keeps trying.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Group {
+    None,
+    /// Everything announcing itself as the same phone. All are worth a call:
+    /// an announcement can be copied, and only the key says who is real.
+    Same(Vec<Nearby>),
+    /// One of each phone; the person has to pick.
+    Several(Vec<Nearby>),
+}
+
+/// More copies than this are not called.
+const COPIES: usize = 8;
+
+/// `picked` is the fingerprint of the phone the person chose, if they did.
+/// `prefer_paired` calls a paired phone when there is one.
+pub fn group(
+    found: &[Nearby],
+    only_paired: bool,
+    prefer_paired: bool,
+    picked: Option<&str>,
+) -> Group {
+    let local = || found.iter().filter(|f| mic_net::is_local(f.addr));
+    let paired = only_paired || (prefer_paired && local().any(|f| f.paired));
+    let all: Vec<&Nearby> = local()
+        .filter(|f| f.paired || !paired)
+        .filter(|f| picked.is_none_or(|p| p == f.fingerprint))
+        .collect();
+    let mut each: Vec<Nearby> = Vec::new();
+    for f in &all {
+        if !each.iter().any(|e| e.fingerprint == f.fingerprint) {
+            each.push((*f).clone());
+        }
+    }
+    match each.len() {
+        0 => Group::None,
+        1 => Group::Same(all.into_iter().take(COPIES).cloned().collect()),
+        _ => Group::Several(each),
+    }
+}
+
 /// A paired phone if exactly one answered; otherwise, unless `only_paired`,
 /// the only phone that answered. Only ever a phone on this network, as the
 /// phone itself requires.

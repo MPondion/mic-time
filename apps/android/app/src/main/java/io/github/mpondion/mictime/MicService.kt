@@ -75,7 +75,7 @@ class MicService : Service() {
         // Called from the screen while the service runs, on the main thread.
         fun openPairing() = instance?.mic?.openPairing()
         fun closePairing() = instance?.mic?.closePairing()
-        fun answerPairing(matches: Boolean) = instance?.mic?.answerPairing(matches)
+        fun answerPairing(code: String, matches: Boolean) = instance?.mic?.answerPairing(code, matches)
         fun forget(pc: SavedPc) {
             instance?.mic?.forgetPc(pc.key)
             instance?.update()

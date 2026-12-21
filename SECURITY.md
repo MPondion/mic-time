@@ -2,7 +2,7 @@
 
 Mic Time handles a live microphone, often on Wi-Fi you share with others. This page says what it protects against and what it does not.
 
-It has been reviewed and attacked by its own developers, with help from an AI assistant. **No outside security firm has audited it.**
+It was written and attacked with the help of AI, and reviewed by a second AI that had not written it. **No security firm has audited it.**
 
 ## What it protects
 

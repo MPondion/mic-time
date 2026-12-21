@@ -3,8 +3,10 @@ package io.github.mpondion.mictime
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import java.io.File
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -25,11 +27,23 @@ object Vault {
         val file = File(context.filesDir, "identity.bin")
         if (file.exists()) {
             val stored = file.readBytes()
-            val opened = runCatching {
-                val cipher = Cipher.getInstance(GCM)
-                cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, stored, 0, 12))
-                cipher.doFinal(stored, 12, stored.size - 12)
-            }.getOrNull()
+            // Starting over loses every pairing, so only when the key or the file is truly gone. Any
+            // other trouble with the Keystore may pass, and is shown instead.
+            val opened = try {
+                if (stored.size <= 12) null else {
+                    val cipher = Cipher.getInstance(GCM)
+                    cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, stored, 0, 12))
+                    cipher.doFinal(stored, 12, stored.size - 12)
+                }
+            } catch (_: AEADBadTagException) {
+                null
+            } catch (_: KeyPermanentlyInvalidatedException) {
+                null
+            } catch (e: Exception) {
+                throw IllegalStateException(
+                    "Could not unlock this phone's key. Try again, or restart the phone.", e,
+                )
+            }
             if (opened != null && opened.size == 64) return opened
             // The Keystore key is gone (for example after a reset): start again.
             // Paired PCs will have to pair again.
@@ -38,7 +52,7 @@ object Vault {
         val identity = generateIdentity()
         val cipher = Cipher.getInstance(GCM)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        file.writeBytes(cipher.iv + cipher.doFinal(identity))
+        replace(file, cipher.iv + cipher.doFinal(identity))
         return identity
     }
 
@@ -80,6 +94,13 @@ object Vault {
             val name = pc.name.replace(Regex("[\t\r\n]"), " ")
             "$hex\t$name\t${pc.fingerprint}\n"
         }
-        File(context.filesDir, "pcs.txt").writeText(text)
+        replace(File(context.filesDir, "pcs.txt"), text.toByteArray())
+    }
+
+    /** In one step, so a crash leaves the old file and not half of the new one. */
+    private fun replace(file: File, data: ByteArray) {
+        val fresh = File(file.path + ".new")
+        fresh.writeBytes(data)
+        check(fresh.renameTo(file)) { "Could not save ${file.name}" }
     }
 }

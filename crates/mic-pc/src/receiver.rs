@@ -128,14 +128,7 @@ impl Receiver {
         let (queue, packets) = rtrb::RingBuffer::<Datagram>::new(128);
         let stop = Arc::new(AtomicBool::new(false));
         let gaps = Arc::new(Gaps::default());
-        let mut threads = vec![network(
-            socket,
-            queue,
-            clock,
-            link,
-            gaps.clone(),
-            stop.clone(),
-        )];
+        let mut threads = vec![];
 
         let (chain, controls, mut speakers) = mic_dsp::chain(cfg.effects);
         let meter = controls.meter.clone();
@@ -148,12 +141,24 @@ impl Receiver {
         let heard = match cfg.speakers {
             Speakers::Off => None,
             Speakers::Device(d) => Some(d),
-            Speakers::Default => Some(mic_win::default_output()?),
+            Speakers::Default => mic_win::default_output().ok(),
         }
         .filter(|s| Some(&s.id) != own.as_ref());
-        let speaker_stream = match &heard {
-            Some(s) => Some(mic_win::record_output(&s.id, move |a| speakers.push(a))?),
-            None => None,
+        // Another program may hold the speakers for itself. Better a voice
+        // without echo removal than none.
+        let (heard, speaker_stream) = match heard {
+            None => (None, None),
+            Some(s) => match mic_win::record_output(&s.id, move |a| speakers.push(a)) {
+                Ok(stream) => (Some(s), Some(stream)),
+                Err(e) => {
+                    let _ = crate::store::log_connection(&format!(
+                        "{}  echo removal is off, cannot listen to {}: {e}",
+                        mic_win::local_time(),
+                        s.name
+                    ));
+                    (None, None)
+                }
+            },
         };
         let decoder = Processed {
             decoder: Decoder::new().map_err(|e| e.message())?,
@@ -213,6 +218,15 @@ impl Receiver {
                 (None, started)
             }
         };
+        // Last, so nothing is left running if the sound could not start.
+        threads.push(network(
+            socket,
+            queue,
+            clock,
+            link,
+            gaps.clone(),
+            stop.clone(),
+        ));
         let receiver = Self {
             stream,
             _speakers: speaker_stream,
@@ -347,6 +361,10 @@ fn network(
                 }
             };
             if let Some(s) = Status::parse(&inner[..len]) {
+                if s.state == mic_net::PhoneState::MicFailed {
+                    // Another app has the microphone: not a break in the Wi-Fi.
+                    gaps.paused();
+                }
                 link.answered(s, at);
                 continue;
             }

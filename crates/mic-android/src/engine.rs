@@ -14,14 +14,16 @@ use std::time::{Duration, Instant};
 
 use mic_codec::Encoder;
 use mic_core::packet::{AudioPacket, MAX_AUDIO, MAX_PACKET};
-use mic_link::{Control, Error as LinkError, Identity, Intro, MAX_DATAGRAM, Refusal, Session};
+use mic_link::{
+    Control, Deadline, Error as LinkError, Identity, Intro, MAX_DATAGRAM, Refusal, Session,
+};
 use mic_net::{Hello, PhoneState, Settings, Status, TIMEOUT_US, is_local};
 
 /// Half a second. Normally holds only a few milliseconds.
 const QUEUE: usize = 24_000;
 
 /// Opus effort on the phone. 5 instead of the default 10: measured on the A54 as 2 to 3 points
-/// of one core less, same packet size, no added delay (Liam chose it, 2026-12-20).
+/// of one core less, same packet size, no added delay.
 pub const OPUS_COMPLEXITY: u8 = 5;
 /// After the microphone fails, wait this long before trying again.
 const RETRY_US: i64 = 1_000_000;
@@ -210,7 +212,6 @@ struct Pairing {
     in_progress: bool,
 }
 
-/// Ends the pairing in progress however `pair` returns.
 /// Everything the app shows except levels and counts, to tell when it changed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
@@ -244,6 +245,7 @@ impl Changes {
     }
 }
 
+/// Ends the pairing in progress however `pair` returns.
 struct PairingTurn<'a>(&'a Door);
 
 impl Drop for PairingTurn<'_> {
@@ -254,11 +256,16 @@ impl Drop for PairingTurn<'_> {
     }
 }
 
+/// A connected PC that has said nothing for this long no longer keeps others out.
+const GONE_AFTER: Duration = Duration::from_micros(TIMEOUT_US as u64);
+
 struct Active {
     session: Session,
     key: [u8; 32],
     name: String,
     id: u64,
+    /// When it connected or last said hello.
+    seen: Instant,
 }
 
 /// Who may connect, and who is connected. Shared by both engine threads and the app.
@@ -312,9 +319,13 @@ impl Door {
         p.answer = Some(false);
     }
 
-    /// The person's verdict on the code shown.
-    pub fn answer(&self, matches: bool) {
-        self.pairing.lock().unwrap().answer = Some(matches);
+    /// The person's verdict on `code`. Ignored if another code has taken its
+    /// place meanwhile: a yes counts only for the digits they compared.
+    pub fn answer(&self, code: u32, matches: bool) {
+        let mut p = self.pairing.lock().unwrap();
+        if p.code.as_ref().is_some_and(|c| c.0 == code) {
+            p.answer = Some(matches);
+        }
     }
 
     pub fn pair_view(&self) -> PairView {
@@ -400,33 +411,6 @@ pub fn serve(listener: TcpListener, door: Arc<Door>, shared: Arc<Shared>) {
     }
 }
 
-/// Reads with one deadline for everything, so a stranger who sends a byte now
-/// and then cannot hold a place for minutes.
-struct Hurry<'a> {
-    tcp: &'a mut TcpStream,
-    until: Instant,
-}
-
-impl std::io::Read for Hurry<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let left = self.until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(ErrorKind::TimedOut.into());
-        }
-        self.tcp.set_read_timeout(Some(left))?;
-        self.tcp.read(buf)
-    }
-}
-
-impl std::io::Write for Hurry<'_> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.tcp.write(buf)
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.tcp.flush()
-    }
-}
-
 fn welcome(tcp: TcpStream, door: &Door, shared: &Shared) -> Result<(), LinkError> {
     let mut counted = true;
     let r = welcome_counted(tcp, door, shared, &mut counted);
@@ -450,10 +434,7 @@ fn welcome_counted(
         name: door.name.clone(),
         session: random_u32(),
     };
-    let mut hurry = Hurry {
-        tcp: &mut tcp,
-        until: Instant::now() + HANDSHAKE_WITHIN,
-    };
+    let mut hurry = Deadline::new(&mut tcp, HANDSHAKE_WITHIN, &shared.stop);
     let mut s = mic_link::accept(&mut hurry, &door.identity, &intro)?;
     let knows_me = match s.recv_control(&mut hurry)? {
         Control::Hello { knows_you } => knows_you,
@@ -463,7 +444,9 @@ fn welcome_counted(
     let key = s.peer_key;
     let busy = |door: &Door| {
         let a = door.active.lock().unwrap();
-        a.as_ref().is_some_and(|a| a.key != key)
+        // One that lost power never says goodbye, but its hellos stop.
+        a.as_ref()
+            .is_some_and(|a| a.key != key && a.seen.elapsed() < GONE_AFTER)
     };
     if busy(door) {
         s.send_control(&mut tcp, Control::Refuse(Refusal::Busy))?;
@@ -491,6 +474,7 @@ fn welcome_counted(
         key,
         name,
         id,
+        seen: Instant::now(),
     });
     shared.view.lock().unwrap().error.clear();
     // The connection stays open while the PC is connected. Its end, or a
@@ -541,21 +525,30 @@ fn pair(
     }
     let _turn = PairingTurn(door);
     s.send_control(tcp, Control::PairBegin)?;
-    let code = match mic_link::pair_as_phone(s, tcp) {
+    let mut hurry = Deadline::new(tcp, HANDSHAKE_WITHIN, &shared.stop);
+    let code = match mic_link::pair_as_phone(s, &mut hurry) {
         Ok(c) => c,
         Err(e) => {
             door.failed_pairing();
             return Err(e);
         }
     };
-    {
+    let closed = {
         let mut p = door.pairing.lock().unwrap();
-        p.code = Some((code, s.peer.name.clone()));
-        p.answer = None;
+        // Closed by the person meanwhile: show no code any more.
+        let closed = p.open_until.is_none();
+        if !closed {
+            p.code = Some((code, s.peer.name.clone()));
+            p.answer = None;
+        }
+        closed
+    };
+    if closed {
+        s.send_control(tcp, Control::Refuse(Refusal::PairingClosed))?;
+        return Err(LinkError::Refused(Refusal::PairingClosed));
     }
     // An earlier refusal no longer applies once a pairing is under way.
     shared.view.lock().unwrap().error.clear();
-    tcp.set_read_timeout(Some(ANSWER_WITHIN + HANDSHAKE_WITHIN))?;
     let asked = Instant::now();
     let yes = loop {
         if let Some(a) = door.pairing.lock().unwrap().answer {
@@ -572,7 +565,8 @@ fn pair(
         return Err(LinkError::Refused(Refusal::PairingRejected));
     }
     s.send_control(tcp, Control::Confirm)?;
-    match s.recv_control(tcp)? {
+    let mut person = Deadline::new(tcp, ANSWER_WITHIN + HANDSHAKE_WITHIN, &shared.stop);
+    match s.recv_control(&mut person)? {
         Control::Confirm => {}
         Control::Refuse(r) => {
             door.failed_pairing();
@@ -659,6 +653,7 @@ impl<M: Microphone> Engine<'_, M> {
             let Some(hello) = a.session.open(data, &mut buf).and_then(Hello::parse) else {
                 return;
             };
+            a.seen = Instant::now();
             (hello, a.id, a.name.clone())
         };
         if self.peer.is_some_and(|(_, _, old)| old != id) {

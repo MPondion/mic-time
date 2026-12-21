@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Host } from "../ipc";
-import type { Connection, View, WindowMode } from "../view";
+import type { Connection, Phone, View, WindowMode } from "../view";
 import { type Motion, motion, setMotion } from "../motion";
 import { Choice } from "./Choice";
 import { Switch } from "./Switch";
@@ -24,7 +24,7 @@ export function breaks({ network, pc, longestMs }: Connection): string {
   if (!network && !pc) return "No breaks in the last hour.";
   const parts = [];
   if (network)
-    parts.push(`${times(network)} nothing arrived from the phone: weak Wi-Fi.`);
+    parts.push(`${times(network)} nothing arrived from the phone, usually the Wi-Fi.`);
   if (pc) parts.push(`${times(pc)} this PC was too busy to play.`);
   return `${parts.join(" ")} Longest: ${(longestMs / 1000).toFixed(1)} s.`;
 }
@@ -37,7 +37,7 @@ type Props = {
 };
 
 export function Settings({ host, view, onPair, onHotkeys }: Props) {
-  const [phones, setPhones] = useState<string[]>([]);
+  const [phones, setPhones] = useState<Phone[]>([]);
   const [moves, setMoves] = useState(motion);
   const [forgetting, setForgetting] = useState<string | null>(null);
   const load = useCallback(
@@ -111,10 +111,10 @@ export function Settings({ host, view, onPair, onHotkeys }: Props) {
       <section className="section group" aria-label="Paired phones">
         <h2>Paired phones</h2>
         {phones.length === 0 && <p className="quiet">None yet.</p>}
-        {phones.map((name) => (
-          <div className="row" key={name}>
+        {phones.map(({ id, name }) => (
+          <div className="row" key={id}>
             <span>{name}</span>
-            {forgetting === name ? (
+            {forgetting === id ? (
               <span className="row">
                 <button className="link" onClick={() => setForgetting(null)}>
                   Keep
@@ -123,7 +123,7 @@ export function Settings({ host, view, onPair, onHotkeys }: Props) {
                   className="link"
                   onClick={() => {
                     setForgetting(null);
-                    void host.send("forget", { name }).then(load);
+                    void host.send("forget", { id }).then(load);
                   }}
                 >
                   Yes, forget it
@@ -133,7 +133,7 @@ export function Settings({ host, view, onPair, onHotkeys }: Props) {
               <button
                 className="link"
                 aria-label={`Forget ${name}`}
-                onClick={() => setForgetting(name)}
+                onClick={() => setForgetting(id)}
               >
                 Forget
               </button>

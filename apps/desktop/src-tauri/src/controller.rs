@@ -20,7 +20,7 @@ use mic_pc::{Result, effects, store};
 use mic_win::DeviceInfo;
 
 use crate::prefs::Prefs;
-use crate::view::{ConnectionView, EffectsView, OutputView, Screen, View, listen_to};
+use crate::view::{ConnectionView, EffectsView, OutputView, PhoneView, Screen, View, listen_to};
 
 /// What the controller needs from the PC. Tests swap these.
 #[derive(Clone)]
@@ -337,13 +337,26 @@ impl Controller {
         self.restart(&mut m);
     }
 
-    /// Names of the paired phones.
-    pub fn phones(&self) -> Result<Vec<String>> {
-        Ok(store::phones()?.into_iter().map(|p| p.name).collect())
+    /// The paired phones.
+    pub fn phones(&self) -> Result<Vec<PhoneView>> {
+        Ok(store::phones()?
+            .into_iter()
+            .map(|p| PhoneView {
+                id: p.fingerprint(),
+                name: p.name,
+            })
+            .collect())
     }
 
-    pub fn forget(&self, name: &str) -> Result<()> {
-        store::forget(name)?;
+    /// Calls this one of the phones `Screen::Several` named.
+    pub fn pick_phone(&self, id: &str) {
+        if let Some(pc) = &self.lock().pc {
+            pc.pick_phone(id);
+        }
+    }
+
+    pub fn forget(&self, id: &str) -> Result<()> {
+        store::forget(id)?;
         let has_phone = !store::phones()?.is_empty();
         let mut m = self.lock();
         m.pairing = false;
@@ -471,7 +484,15 @@ fn quality(name: &str) -> Option<Quality> {
 fn screen(state: State) -> Screen {
     match state {
         State::Searching => Screen::Searching,
-        State::Several(names) => Screen::Several { names },
+        State::Several(all) => Screen::Several {
+            phones: all
+                .into_iter()
+                .map(|p| PhoneView {
+                    id: p.fingerprint,
+                    name: p.name,
+                })
+                .collect(),
+        },
         State::Calling(_) => Screen::Calling,
         State::Pairing { phone, code } => Screen::Pairing { phone, code },
         State::Live => Screen::Live,

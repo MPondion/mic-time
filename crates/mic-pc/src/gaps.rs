@@ -54,6 +54,11 @@ impl Gaps {
         self.add(Cause::Network, gap);
     }
 
+    /// The phone says it sends nothing for now. Called by the network thread.
+    pub fn paused(&self) {
+        self.arrived.store(0, Ordering::Relaxed);
+    }
+
     /// The sound card asks for more. Called by the audio thread: never waits.
     pub fn played(&self, now_us: i64) {
         let last = self.played.swap(now_us, Ordering::Relaxed);
@@ -129,6 +134,12 @@ mod tests {
         steady(&g, 10, 1_000);
         steady(&g, 1_040, 2_000);
         steady(&g, 60_000, 61_000);
+        assert_eq!(g.take(), []);
+        g.paused();
+        for t in (61_010..63_000).step_by(10) {
+            g.played(t * 1_000);
+        }
+        steady(&g, 63_000, 64_000);
         assert_eq!(g.take(), []);
     }
 }

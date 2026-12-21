@@ -94,6 +94,7 @@ pub fn run() {
             commands::connect,
             commands::pair,
             commands::answer_pairing,
+            commands::pick_phone,
             commands::retry,
             commands::forget,
             commands::set_start_with_windows,

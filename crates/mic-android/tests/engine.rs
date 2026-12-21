@@ -140,7 +140,7 @@ impl Phone {
             let end = Instant::now() + Duration::from_secs(5);
             while Instant::now() < end {
                 if let Some((code, _)) = door.pair_view().code {
-                    door.answer(matches);
+                    door.answer(code, matches);
                     return code;
                 }
                 std::thread::sleep(Duration::from_millis(5));
@@ -496,7 +496,9 @@ fn one_yes_pairs_only_one_pc_even_when_two_ask_at_once() {
         "the first PC's code stays on screen"
     );
     // The person says yes once, to the code on screen.
-    phone.door.answer(true);
+    phone
+        .door
+        .answer(phone.door.pair_view().code.unwrap().0, true);
     let (first_paired, _) = first.join().unwrap();
     assert!(first_paired);
     assert_eq!(phone.door.known().len(), 1);
@@ -547,7 +549,9 @@ fn after_it_matches_the_phone_shows_it_is_waiting_for_the_pc() {
         !phone.door.pair_view().waiting_for_pc,
         "not before the person answers"
     );
-    phone.door.answer(true);
+    phone
+        .door
+        .answer(phone.door.pair_view().code.unwrap().0, true);
     assert!(pc.join().unwrap());
     let (waiting, code_shown, error) = seen.lock().unwrap().clone().unwrap();
     assert!(
@@ -600,4 +604,76 @@ fn a_stranger_who_dribbles_bytes_is_cut_off() {
         std::thread::sleep(Duration::from_millis(500));
     };
     assert!(cut_off, "still connected after 9 s");
+}
+
+/// A PC that lost power never closes its connection.
+#[test]
+fn a_pc_that_vanished_does_not_lock_out_another() {
+    let (a, b) = (Identity::generate(), Identity::generate());
+    let phone = Phone::start(&[&a, &b]);
+    let mut gone = phone.connected(&a);
+    gone.talk(NORMAL, 200);
+    // The connection stays open, but no more hellos come.
+    std::thread::sleep(Duration::from_millis(3_500));
+    let mut next = phone.connected(&b);
+    let (statuses, _) = next.talk(NORMAL, 200);
+    assert_eq!(statuses[0].state, PhoneState::Live);
+}
+
+/// The slow drip again, but after the handshake, while pairing is open.
+#[test]
+fn a_stranger_cannot_hold_up_pairing() {
+    use std::io::Write;
+    let phone = Phone::start(&[]);
+    phone.door.open_pairing();
+    let mut tcp = std::net::TcpStream::connect(phone.tcp).unwrap();
+    let intro = mic_link::Intro {
+        version: mic_link::VERSION,
+        name: "Stranger".into(),
+        session: 0,
+    };
+    let mut s = mic_link::connect(&mut tcp, &Identity::generate(), &intro).unwrap();
+    let hello = mic_link::Control::Hello { knows_you: false };
+    s.send_control(&mut tcp, hello).unwrap();
+    assert_eq!(
+        s.recv_control(&mut tcp).unwrap(),
+        mic_link::Control::PairBegin
+    );
+    tcp.write_all(&1_000u16.to_le_bytes()).unwrap();
+    let drip = std::thread::spawn(move || {
+        for _ in 0..16 {
+            let _ = tcp.write_all(&[7]);
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+    std::thread::sleep(Duration::from_millis(6_500));
+    let answer = phone.answer_when_asked(true);
+    let paired = phone.pc(&Identity::generate()).dial(&phone, |_, _| true);
+    assert!(
+        paired.is_ok_and(|fresh| fresh),
+        "an honest PC could not pair"
+    );
+    answer.join().unwrap();
+    drip.join().unwrap();
+}
+
+/// A yes given while the screen was still changing to another PC's code.
+#[test]
+fn a_yes_counts_only_for_the_code_it_was_given_for() {
+    let phone = Phone::start(&[]);
+    phone.door.open_pairing();
+    let (door, id) = (phone.door.clone(), Identity::generate());
+    let asked = std::thread::spawn(move || {
+        while door.pair_view().code.is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (code, _) = door.pair_view().code.unwrap();
+        door.answer((code + 1) % 1_000_000, true);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!door.pair_view().waiting_for_pc);
+        door.answer(code, false);
+    });
+    assert!(phone.pc(&id).dial(&phone, |_, _| true).is_err());
+    asked.join().unwrap();
+    assert!(phone.door.known().is_empty());
 }

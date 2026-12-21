@@ -53,11 +53,23 @@ export function Message({ host, screen }: { host: Host; screen: Screen }) {
       );
     case "several":
       return (
-        <Notice title="More than one phone found">
-          <p>
-            Close the app on the ones you are not using:{" "}
-            {screen.names.join(", ")}.
-          </p>
+        <Notice
+          title="Which phone?"
+          actions={
+            <>
+              {screen.phones.map((p) => (
+                <button
+                  className="button"
+                  key={p.id}
+                  onClick={() => void host.send("pick_phone", { id: p.id })}
+                >
+                  {p.name} <span className="quiet">{p.id}</span>
+                </button>
+              ))}
+            </>
+          }
+        >
+          <p>More than one is nearby. Yours shows its number in the app.</p>
         </Notice>
       );
     case "pairing": {

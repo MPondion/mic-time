@@ -27,7 +27,13 @@ const screens: Record<string, Screen> = {
   noPhone: { kind: "noPhone" },
   disconnected: { kind: "disconnected" },
   searching: { kind: "searching" },
-  several: { kind: "several", names: ["Galaxy A54", "Galaxy Tab S9"] },
+  several: {
+    kind: "several",
+    phones: [
+      { id: "3F-A0-12-9C", name: "Galaxy A54" },
+      { id: "71-0B-E4-5D", name: "Galaxy Tab S9" },
+    ],
+  },
   calling: { kind: "calling" },
   pairing: { kind: "pairing", phone: "Galaxy A54", code: "418 203" },
   live: { kind: "live" },
@@ -93,7 +99,8 @@ export function mockHost(
     view: () => view,
     outputs: () =>
       name === "noCable" ? [speakers, monitor] : [cable, speakers, monitor],
-    phones: () => ["Galaxy A54"],
+    phones: () => [{ id: "3F-A0-12-9C", name: "Galaxy A54" }],
+    pick_phone: () => change(mockView("calling")),
     set_muted: (a: { muted: boolean }) => change({ muted: a.muted }),
     set_preset: (a: { name: string }) =>
       change({

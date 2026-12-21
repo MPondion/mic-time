@@ -216,6 +216,15 @@ So Wi-Fi stalls start it and the app was slow to recover. Not confirmed yet in a
 ### Security round, 2026-12-21
 
 - **Hole found and fixed:** a device copying the paired phone's announcement could answer as the phone and be played without any code. The PC now accepts only keys it saved. Both attack tests failed before the fix.
+- **An independent review** (a second AI model instance that had not written the code, not a security firm) found no way to listen in or to pair without a person's yes. It found these, now fixed, each with a test unless noted:
+  - A PC that lost power kept every other PC out until Stop was pressed on the phone.
+  - A stranger could hold up pairing for over an hour by sending one byte at a time.
+  - Disconnect could hang for over a minute behind a silent device, and a garbled answer stopped the PC program until Try again.
+  - Copies of the phone's announcement hid the real phone. All copies are now called, and only the right key gets in. With several phones nearby the person picks one.
+  - "It matches" could count for a code that had just replaced the one compared. It now names the code.
+  - After granting a refused permission in Android's settings, the phone app stayed on the permission screen (no test).
+  - Speakers held by another program kept the sound from starting; it now runs without echo removal (no test). A passing read error could reset the keys (no test).
+- Found and left for later: echo removal does not follow a change of the default speakers until the phone reconnects. Stop then Start on the phone within 10 seconds counts as a break from the network.
 - Names from the other side lose hidden and direction-changing characters. The handshake has one deadline of a few seconds (a byte now and then used to keep a place). Taps through another app's window on the phone are ignored.
 - `cargo deny check advisories sources` and `npm audit`: nothing known. No keys or passwords in the git history.
 - Known and accepted: someone on the same Wi-Fi can block or disturb the connection.

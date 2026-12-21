@@ -2,6 +2,7 @@
 //! person says yes, keeps the link alive and calls again when it drops. A UI
 //! reads `snapshot()` and calls methods; it never touches audio.
 
+use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -13,7 +14,7 @@ use mic_dsp::Controls;
 use mic_link::{Identity, MAX_DATAGRAM, Refusal};
 use mic_net::{Hello, PhoneState, Settings, TIMEOUT_US};
 
-use crate::discover::{self, Choice, Nearby};
+use crate::discover::{self, Group, Nearby};
 use crate::receiver::{Link, Receiver, ReceiverConfig, Started, micros};
 use crate::{Result, store};
 
@@ -72,11 +73,18 @@ impl Config {
     }
 }
 
+/// A phone the person can pick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub name: String,
+    pub fingerprint: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
     Searching,
-    /// More than one phone would do: the names, for the person to pick.
-    Several(Vec<String>),
+    /// More than one phone would do: `pick_phone` one of them.
+    Several(Vec<Candidate>),
     /// Calling this phone or address, or connected and waiting for its word.
     Calling(String),
     /// Compare `code` with the phone, then `answer_pairing`.
@@ -120,6 +128,8 @@ struct Inner {
     state: Mutex<(State, Option<String>)>,
     answer: Mutex<Option<bool>>,
     answered: Condvar,
+    /// Fingerprint of the phone the person picked among several.
+    picked: Mutex<Option<String>>,
     receiver: Mutex<Option<Receiver>>,
     started: Mutex<Option<Started>>,
     /// Effect settings wanted, and whether the chain still has to take them.
@@ -182,6 +192,7 @@ impl Pc {
             state: Mutex::new((first, None)),
             answer: Mutex::new(None),
             answered: Condvar::new(),
+            picked: Mutex::new(None),
             receiver: Mutex::new(None),
             started: Mutex::new(None),
             effects: Mutex::new((cfg.receiver.effects, false)),
@@ -232,6 +243,12 @@ impl Pc {
     pub fn answer_pairing(&self, matches: bool) {
         *self.inner.answer.lock().unwrap() = Some(matches);
         self.inner.answered.notify_all();
+    }
+
+    /// Calls this one of the phones `State::Several` named.
+    pub fn pick_phone(&self, fingerprint: &str) {
+        *self.inner.picked.lock().unwrap() = Some(fingerprint.into());
+        self.inner.set(State::Searching);
     }
 
     /// Takes effect within a few milliseconds while connected, or on connect.
@@ -290,16 +307,6 @@ impl Drop for Pc {
     }
 }
 
-/// Where to call next, or why not yet.
-enum Next {
-    Call {
-        tcp: SocketAddr,
-        udp: SocketAddr,
-        label: String,
-    },
-    Wait,
-}
-
 fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
     let Config {
         name,
@@ -320,6 +327,9 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
     let mut tcp: Option<TcpStream> = None;
     let mut udp_to: Option<SocketAddr> = None;
     let mut connected_once = false;
+    // Whom to call, in this order, before looking again.
+    let mut queue: VecDeque<(SocketAddr, SocketAddr, String)> = VecDeque::new();
+    let mut last_good: Option<SocketAddr> = None;
     let (mut contact, mut retry_at, mut tries, mut next_hello) = (0i64, 0i64, 0u32, 0i64);
 
     while !inner.stopping() {
@@ -359,25 +369,26 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
         if need_call && now >= retry_at {
             *link.session.lock().unwrap() = None;
             tcp = None;
-            let next = match &target {
-                Target::Address { tcp, udp } => Next::Call {
-                    tcp: *tcp,
-                    udp: *udp,
-                    label: tcp.ip().to_string(),
-                },
-                Target::Find => find(
-                    inner,
-                    search,
-                    !(may_pair && !connected_once),
-                    connected_once,
-                ),
-            };
-            let Next::Call {
-                tcp: to,
-                udp,
-                label,
-            } = next
-            else {
+            let pairing = may_pair && !connected_once;
+            if queue.is_empty() {
+                match &target {
+                    Target::Address { tcp, udp } => {
+                        queue.push_back((*tcp, *udp, tcp.ip().to_string()));
+                    }
+                    Target::Find => {
+                        // A tray app is told to pair on purpose, so there a
+                        // paired phone nearby is not taken instead.
+                        let mut found = find(inner, search, !pairing, !keep_trying, connected_once);
+                        // Where the phone last was, before any copies.
+                        found.sort_by_key(|p| Some(SocketAddr::new(p.addr, p.port)) != last_good);
+                        queue.extend(found.into_iter().map(|p| {
+                            let a = SocketAddr::new(p.addr, p.port);
+                            (a, a, p.name)
+                        }));
+                    }
+                }
+            }
+            let Some((to, udp, label)) = queue.pop_front() else {
                 retry_at = micros(clock) + search_every.as_micros() as i64;
                 continue;
             };
@@ -386,9 +397,8 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
             if !connected_once && !retrying {
                 inner.set(State::Calling(label));
             }
-            let pairing = may_pair && !connected_once;
             let mut unanswered = false;
-            match dial(
+            let answer = dial(
                 inner,
                 to,
                 me,
@@ -396,7 +406,20 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
                 pairing,
                 answer_within,
                 &mut unanswered,
-            ) {
+            );
+            // Others announce themselves as the same phone: try them now.
+            if let Err(e) = &answer
+                && !queue.is_empty()
+                && !unanswered
+                && match e {
+                    mic_link::Error::Refused(Refusal::NotPaired) => pairing,
+                    mic_link::Error::Refused(Refusal::PairingRejected) => false,
+                    _ => true,
+                }
+            {
+                continue;
+            }
+            match answer {
                 Ok(c) => {
                     if c.newly_paired {
                         // If saving fails the phone still works now; it asks
@@ -416,6 +439,8 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
                     *inner.state.lock().unwrap() = (State::Calling(phone.clone()), Some(phone));
                     *link.session.lock().unwrap() = Some(c.session);
                     tcp = Some(c.tcp);
+                    queue.clear();
+                    last_good = Some(to);
                     udp_to = Some(udp);
                     contact = micros(clock);
                     tries = 0;
@@ -428,11 +453,17 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
                 }
                 // Someone else answered as the phone. The real one may still
                 // come, so keep looking.
-                Err(mic_link::Error::Stranger) if keep_trying && !pairing => {
+                Err(
+                    e @ (mic_link::Error::Stranger
+                    | mic_link::Error::Handshake
+                    | mic_link::Error::Malformed
+                    | mic_link::Error::Version(_)),
+                ) if keep_trying && !pairing => {
                     if !connected_once {
-                        inner.set(State::Retrying(
-                            "another device answered as your phone and was not let in".into(),
-                        ));
+                        inner.set(State::Retrying(match e {
+                            mic_link::Error::Version(_) => e.to_string(),
+                            _ => "another device answered as your phone and was not let in".into(),
+                        }));
                     }
                     retry_at = micros(clock) + back_off(tries);
                     tries += 1;
@@ -508,44 +539,30 @@ fn back_off(tries: u32) -> i64 {
         .unwrap_or(5_000_000)
 }
 
-/// Looks for the phone. `Wait` when there is none to call yet.
+/// Looks for the phone. Empty when there is none to call yet.
 fn find(
     inner: &Inner,
     search: fn(Duration) -> Result<Vec<Nearby>>,
     only_paired: bool,
+    prefer_paired: bool,
     connected_once: bool,
-) -> Next {
-    let quiet = if connected_once {
-        State::Lost
-    } else {
-        State::Searching
-    };
-    let found = match search(Duration::from_secs(2)) {
-        Ok(f) => f,
-        Err(_) => {
-            inner.set(quiet);
-            return Next::Wait;
-        }
-    };
-    match discover::choose(&found, only_paired) {
-        Choice::One(p) => {
-            let a = SocketAddr::new(p.addr, p.port);
-            Next::Call {
-                tcp: a,
-                udp: a,
-                label: p.name,
-            }
-        }
-        Choice::Several(all) => {
-            inner.set(State::Several(all.into_iter().map(|p| p.name).collect()));
-            Next::Wait
-        }
-        // A phone announcing an address outside this network is not called.
-        Choice::None | Choice::NotLocal(_) => {
-            inner.set(quiet);
-            Next::Wait
-        }
+) -> Vec<Nearby> {
+    let found = search(Duration::from_secs(2)).unwrap_or_default();
+    let picked = inner.picked.lock().unwrap().clone();
+    match discover::group(&found, only_paired, prefer_paired, picked.as_deref()) {
+        Group::Same(all) => return all,
+        Group::Several(each) => inner.set(State::Several(
+            each.into_iter()
+                .map(|p| Candidate {
+                    name: p.name,
+                    fingerprint: p.fingerprint,
+                })
+                .collect(),
+        )),
+        Group::None if connected_once => inner.set(State::Lost),
+        Group::None => inner.set(State::Searching),
     }
+    vec![]
 }
 
 /// Opens the receiver on a fresh socket the phone can reach. Returns a copy
@@ -589,7 +606,7 @@ fn dial(
 ) -> mic_link::Result<mic_link::Connected> {
     let phones = store::phones().unwrap_or_default();
     let known = std::cell::Cell::new(false);
-    let result = mic_link::dial(
+    let result = mic_link::dial_until(
         to,
         me,
         name,
@@ -623,6 +640,7 @@ fn dial(
                 answer = inner.answered.wait_timeout(answer, left).unwrap().0;
             }
         },
+        &inner.stop,
     );
     match result {
         // Without pairing, nothing an unknown device says counts, not even a

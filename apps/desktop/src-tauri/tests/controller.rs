@@ -100,6 +100,13 @@ struct Phone {
     port: u16,
 }
 
+/// The person at the phone taps an answer, if a code is still shown.
+fn answer(phone: &Phone, matches: bool) {
+    if let Some((code, _)) = phone.door.pair_view().code {
+        phone.door.answer(code, matches);
+    }
+}
+
 impl Phone {
     fn start(knows_pc: bool) -> Self {
         let id = Identity::generate();
@@ -244,11 +251,13 @@ fn nothing_pairs_until_asked() {
     c.pair();
     wait_pairing(&c);
     c.answer_pairing(true);
-    phone.door.answer(true);
+    answer(&phone, true);
     wait_live(&c);
-    assert_eq!(c.phones().unwrap(), ["Test phone"]);
+    let phones = c.phones().unwrap();
+    assert_eq!(phones.len(), 1);
+    assert_eq!(phones[0].name, "Test phone");
 
-    c.forget("Test phone").unwrap();
+    c.forget(&phones[0].id).unwrap();
     assert_eq!(c.view().screen, Screen::NoPhone);
     c.shut_down();
     phone.stop();
@@ -264,7 +273,7 @@ fn pairing_ends_even_when_the_phone_is_muted() {
     c.pair();
     wait_pairing(&c);
     c.answer_pairing(true);
-    phone.door.answer(true);
+    answer(&phone, true);
     wait_for(&c, "muted on the phone", |v, _| {
         v.screen == Screen::PhoneMuted
     });
@@ -348,7 +357,7 @@ fn changing_output_during_pairing_does_not_block() {
         "{:?}",
         t.elapsed()
     );
-    phone.door.answer(false);
+    answer(&phone, false);
     phone.stop();
 }
 

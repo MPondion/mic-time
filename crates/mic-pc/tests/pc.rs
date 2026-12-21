@@ -13,7 +13,7 @@ use mic_core::packet::FrameLen;
 use mic_core::playout::DelayPreset;
 use mic_link::Identity;
 use mic_pc::discover::Nearby;
-use mic_pc::pc::{Config, Pc, Snapshot, State, Target};
+use mic_pc::pc::{Candidate, Config, Pc, Snapshot, State, Target};
 use mic_pc::receiver::{Output, ReceiverConfig, Speakers};
 use mic_pc::{Result, store};
 
@@ -89,6 +89,13 @@ struct Phone {
     door: Arc<Door>,
     threads: Vec<JoinHandle<()>>,
     port: u16,
+}
+
+/// The person at the phone taps an answer, if a code is still shown.
+fn answer(phone: &Phone, matches: bool) {
+    if let Some((code, _)) = phone.door.pair_view().code {
+        phone.door.answer(code, matches);
+    }
 }
 
 impl Phone {
@@ -234,7 +241,7 @@ fn pairing_waits_for_an_answer_and_saves_the_phone() {
     assert!(matches!(pc.snapshot().state, State::Pairing { .. }));
 
     pc.answer_pairing(true);
-    phone.door.answer(true);
+    answer(&phone, true);
     wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
         s.state == State::Live
     });
@@ -394,10 +401,19 @@ fn several_paired_phones_are_named_not_picked() {
     let s = wait_for(&pc, Duration::from_secs(3), &mut seen, |s| {
         matches!(s.state, State::Several(_))
     });
+    let named = |n: &str| Candidate {
+        name: n.into(),
+        fingerprint: n.into(),
+    };
     assert_eq!(
         s.state,
-        State::Several(vec!["Galaxy".into(), "Tablet".into()])
+        State::Several(vec![named("Galaxy"), named("Tablet")])
     );
+    // Picking one calls it: here nothing listens, which ends the attempt.
+    pc.pick_phone("Tablet");
+    wait_for(&pc, Duration::from_secs(5), &mut seen, |s| {
+        matches!(s.state, State::Failed(_))
+    });
     pc.stop();
 }
 
@@ -532,4 +548,75 @@ fn an_impostor_is_not_played_and_does_not_stop_the_search() {
         pc.stop();
     }
     real.stop();
+}
+
+/// Accepts connections and never says a word.
+fn silent() -> (TcpListener, u16) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    (l, port)
+}
+
+#[test]
+fn hanging_up_does_not_wait_for_a_silent_phone() {
+    let _turn = setup();
+    let (_quiet, port) = silent();
+    let a = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+    let pc = Pc::start(patient(Target::Address { tcp: a, udp: a })).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let began = Instant::now();
+    pc.stop();
+    assert!(
+        began.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+#[test]
+fn a_garbled_answer_does_not_stop_the_calling() {
+    let _turn = setup();
+    let id = Identity::generate();
+    store::save(id.public, "Test phone").unwrap();
+    let (listener, port) = silent();
+    let a = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+    let pc = Pc::start(patient(Target::Address { tcp: a, udp: a })).unwrap();
+    {
+        use std::io::Write;
+        let (mut tcp, _) = listener.accept().unwrap();
+        tcp.write_all(&[20, 0]).unwrap();
+        tcp.write_all(&[9; 20]).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    drop(listener);
+    let phone = Phone::start(&id, true, port);
+    wait_for(&pc, Duration::from_secs(10), &mut vec![], |s| {
+        s.state == State::Live
+    });
+    pc.stop();
+    phone.stop();
+}
+
+/// Copies of the phone's announcement, listed before the real one.
+#[test]
+fn copied_announcements_do_not_hide_the_phone() {
+    let _turn = setup();
+    let phone = paired_phone(0);
+    announce(&phone);
+    {
+        let mut found = FOUND.lock().unwrap();
+        let mut fake = found[0].clone();
+        // Nothing listens there.
+        fake.port = 9;
+        found.insert(0, fake.clone());
+        found.insert(0, fake);
+    }
+    let mut cfg = patient(Target::Find);
+    cfg.search = fake_search;
+    let pc = Pc::start(cfg).unwrap();
+    wait_for(&pc, Duration::from_secs(12), &mut vec![], |s| {
+        s.state == State::Live
+    });
+    pc.stop();
+    phone.stop();
 }

@@ -6,7 +6,7 @@ use tauri_plugin_autostart::ManagerExt;
 use crate::controller::Controller;
 use crate::prefs::{Hotkey, WindowMode};
 use crate::shell::{self, Shell};
-use crate::view::{OutputView, View};
+use crate::view::{OutputView, PhoneView, View};
 
 type Answer<T> = Result<T, String>;
 
@@ -26,7 +26,7 @@ pub fn outputs(c: State<'_, Controller>) -> Answer<Vec<OutputView>> {
 }
 
 #[tauri::command(async)]
-pub fn phones(c: State<'_, Controller>) -> Answer<Vec<String>> {
+pub fn phones(c: State<'_, Controller>) -> Answer<Vec<PhoneView>> {
     c.phones().map_err(say)
 }
 
@@ -91,8 +91,13 @@ pub fn retry(c: State<'_, Controller>) {
 }
 
 #[tauri::command(async)]
-pub fn forget(c: State<'_, Controller>, name: &str) -> Answer<()> {
-    c.forget(name).map_err(say)
+pub fn forget(c: State<'_, Controller>, id: &str) -> Answer<()> {
+    c.forget(id).map_err(say)
+}
+
+#[tauri::command(async)]
+pub fn pick_phone(c: State<'_, Controller>, id: &str) {
+    c.pick_phone(id);
 }
 
 #[tauri::command(async)]

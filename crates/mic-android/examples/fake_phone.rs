@@ -121,7 +121,7 @@ fn main() -> std::io::Result<()> {
                         "{pc} wants to pair, code {}: saying yes",
                         mic_link::show_code(c)
                     );
-                    door.answer(true);
+                    door.answer(c, true);
                 }
                 let keys: Vec<u8> = door.known().iter().flat_map(|s| s.key).collect();
                 if std::fs::read(&pcs_file).unwrap_or_default() != keys {

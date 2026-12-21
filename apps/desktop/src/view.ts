@@ -5,7 +5,7 @@ export type Screen =
   | { kind: "noPhone" }
   | { kind: "disconnected" }
   | { kind: "searching" }
-  | { kind: "several"; names: string[] }
+  | { kind: "several"; phones: Phone[] }
   | { kind: "calling" }
   | { kind: "pairing"; phone: string; code: string }
   | { kind: "live" }
@@ -27,6 +27,9 @@ export type Effects = {
   autoLevel: boolean;
   bypass: boolean;
 };
+
+/** Two phones can have the same name, never the same id. */
+export type Phone = { id: string; name: string };
 
 export type WindowMode = "popup" | "pinned" | "window";
 

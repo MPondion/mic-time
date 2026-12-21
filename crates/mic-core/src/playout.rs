@@ -417,7 +417,8 @@ impl<D: FrameDecoder> Playout<D> {
                     continue;
                 }
                 self.queue(n);
-                if quiet && error < -frame_us {
+                // Never add sound while plenty is waiting to be played.
+                if quiet && error < -frame_us && waiting < self.target {
                     self.shift_wait(frame_us);
                     self.stats.inserted += 1;
                     self.queue(n);

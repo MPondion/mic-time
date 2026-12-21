@@ -25,13 +25,21 @@ fn folder() -> Result<PathBuf> {
     Ok(base)
 }
 
+/// Replaces the file in one step, so a crash or power cut leaves the old one.
+fn write_whole(name: &str, data: impl AsRef<[u8]>) -> Result<()> {
+    let folder = folder()?;
+    let fresh = folder.join(format!("{name}.new"));
+    std::fs::write(&fresh, data)?;
+    Ok(std::fs::rename(fresh, folder.join(name))?)
+}
+
 /// One of the program's own settings files, if it exists.
 pub fn text(name: &str) -> Result<Option<String>> {
     read_optional(name)
 }
 
 pub fn save_text(name: &str, text: &str) -> Result<()> {
-    Ok(std::fs::write(folder()?.join(name), text)?)
+    write_whole(name, text)
 }
 
 /// Adds a line to `connection.log`, which stays on this PC. When it is full,
@@ -56,7 +64,7 @@ pub fn effects() -> Result<Option<String>> {
 }
 
 pub fn save_effects(words: &str) -> Result<()> {
-    Ok(std::fs::write(folder()?.join("effects.txt"), words)?)
+    write_whole("effects.txt", words)
 }
 
 /// The output device the person chose, by its Windows id.
@@ -67,7 +75,7 @@ pub fn output() -> Result<Option<String>> {
 }
 
 pub fn save_output(device_id: &str) -> Result<()> {
-    Ok(std::fs::write(folder()?.join("output.txt"), device_id)?)
+    write_whole("output.txt", device_id)
 }
 
 /// The sound quality the person chose: low, balanced or high.
@@ -78,29 +86,42 @@ pub fn quality() -> Result<Option<String>> {
 }
 
 pub fn save_quality(name: &str) -> Result<()> {
-    Ok(std::fs::write(folder()?.join("quality.txt"), name)?)
+    write_whole("quality.txt", name)
 }
 
 /// Loads this PC's identity, creating it on first use.
 pub fn identity() -> Result<Identity> {
     let path = folder()?.join("identity.bin");
-    if let Ok(sealed) = std::fs::read(&path) {
-        let bytes = mic_win::unprotect(&sealed)
-            .map_err(|e| format!("cannot unlock this PC's key ({e}). Delete {} to start over; phones will need pairing again", path.display()))?;
-        let bytes: [u8; 64] = bytes
-            .try_into()
-            .map_err(|_| format!("{} is damaged", path.display()))?;
-        return Ok(Identity::from_bytes(&bytes));
-    }
-    let id = Identity::generate();
-    std::fs::write(&path, mic_win::protect(&id.to_bytes())?)?;
-    Ok(id)
+    let sealed = match std::fs::read(&path) {
+        Ok(s) => s,
+        // Only a missing key makes a new one: any other trouble may pass, and
+        // a new key means pairing every phone again.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let id = Identity::generate();
+            write_whole("identity.bin", mic_win::protect(&id.to_bytes())?)?;
+            return Ok(id);
+        }
+        Err(e) => return Err(format!("cannot read this PC's key ({e})").into()),
+    };
+    let bytes = mic_win::unprotect(&sealed)
+        .map_err(|e| format!("cannot unlock this PC's key ({e}). Delete {} to start over; phones will need pairing again", path.display()))?;
+    let bytes: [u8; 64] = bytes
+        .try_into()
+        .map_err(|_| format!("{} is damaged", path.display()))?;
+    Ok(Identity::from_bytes(&bytes))
 }
 
 #[derive(Clone, Debug)]
 pub struct Phone {
     pub key: [u8; 32],
     pub name: String,
+}
+
+impl Phone {
+    /// Short, for people to compare and to tell two phones apart.
+    pub fn fingerprint(&self) -> String {
+        mic_link::fingerprint(&self.key)
+    }
 }
 
 fn hex(key: &[u8; 32]) -> String {
@@ -120,7 +141,7 @@ fn unhex(s: &str) -> Option<[u8; 32]> {
 
 /// Paired phones. Lines that do not make sense are skipped.
 pub fn phones() -> Result<Vec<Phone>> {
-    let text = std::fs::read_to_string(folder()?.join("phones.txt")).unwrap_or_default();
+    let text = read_optional("phones.txt")?.unwrap_or_default();
     Ok(text
         .lines()
         .filter_map(|line| {
@@ -138,8 +159,7 @@ fn write(phones: &[Phone]) -> Result<()> {
         .iter()
         .map(|p| format!("{} {}\n", hex(&p.key), p.name.replace(['\r', '\n'], " ")))
         .collect();
-    std::fs::write(folder()?.join("phones.txt"), text)?;
-    Ok(())
+    write_whole("phones.txt", text)
 }
 
 pub fn save(key: [u8; 32], name: &str) -> Result<()> {
