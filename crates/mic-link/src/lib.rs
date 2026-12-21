@@ -60,6 +60,8 @@ pub enum Error {
     Refused(Refusal),
     /// The pairing reveal did not match its commitment: someone in the middle.
     Mismatch,
+    /// A phone this PC never paired with tried to connect without pairing.
+    Stranger,
 }
 
 impl fmt::Display for Error {
@@ -74,6 +76,10 @@ impl fmt::Display for Error {
             Error::Malformed => write!(f, "received damaged or unexpected data"),
             Error::Refused(r) => write!(f, "refused: {r}"),
             Error::Mismatch => write!(f, "pairing check failed: someone may be interfering"),
+            Error::Stranger => write!(
+                f,
+                "a device that was never paired answered as your phone, so it was not let in"
+            ),
         }
     }
 }
@@ -625,7 +631,9 @@ pub fn dial(
     let mut newly_paired = false;
     loop {
         match session.recv_control(&mut tcp)? {
-            Control::Welcome => break,
+            // Our own list decides, never the other side's word.
+            Control::Welcome if knows_you || newly_paired => break,
+            Control::Welcome => return Err(Error::Stranger),
             Control::Refuse(r) => return Err(Error::Refused(r)),
             Control::PairBegin if !newly_paired => {
                 let code = pair_as_pc(&mut session, &mut tcp)?;

@@ -417,6 +417,17 @@ fn supervise(inner: &Inner, cfg: Config, me: &Identity) {
                     connected_once = true;
                     continue;
                 }
+                // Someone else answered as the phone. The real one may still
+                // come, so keep looking.
+                Err(mic_link::Error::Stranger) if keep_trying && !pairing => {
+                    if !connected_once {
+                        inner.set(State::Retrying(
+                            "another device answered as your phone and was not let in".into(),
+                        ));
+                    }
+                    retry_at = micros(clock) + back_off(tries);
+                    tries += 1;
+                }
                 Err(mic_link::Error::Refused(Refusal::NotPaired | Refusal::PairingRejected))
                     if keep_trying && !pairing =>
                 {
@@ -568,11 +579,15 @@ fn dial(
     unanswered: &mut bool,
 ) -> mic_link::Result<mic_link::Connected> {
     let phones = store::phones().unwrap_or_default();
-    mic_link::dial(
+    let known = std::cell::Cell::new(false);
+    let result = mic_link::dial(
         to,
         me,
         name,
-        |k| phones.iter().any(|p| &p.key == k),
+        |k| {
+            known.set(phones.iter().any(|p| &p.key == k));
+            known.get()
+        },
         |code, phone| {
             if !may_pair {
                 return false;
@@ -599,5 +614,13 @@ fn dial(
                 answer = inner.answered.wait_timeout(answer, left).unwrap().0;
             }
         },
-    )
+    );
+    match result {
+        // Without pairing, nothing an unknown device says counts, not even a
+        // refusal: it would make this PC give up on the real phone.
+        Err(mic_link::Error::Refused(_)) if !may_pair && !known.get() => {
+            Err(mic_link::Error::Stranger)
+        }
+        r => r,
+    }
 }

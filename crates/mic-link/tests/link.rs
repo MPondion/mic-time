@@ -283,3 +283,23 @@ fn long_names_are_cut_safely() {
     assert!(s.peer.name.chars().all(|c| c == 'é'));
     assert_eq!(fingerprint(&[0; 32]).len(), 11);
 }
+
+/// On shared Wi-Fi anyone can announce themselves as your phone. Saying
+/// "welcome" without pairing must not get them in.
+#[test]
+fn a_stranger_cannot_skip_pairing_by_saying_welcome() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = listener.local_addr().unwrap();
+    let stranger = thread::spawn(move || {
+        let (mut tcp, _) = listener.accept().unwrap();
+        let mut s = accept(&mut tcp, &Identity::generate(), &intro("Galaxy", 5)).unwrap();
+        assert_eq!(
+            s.recv_control(&mut tcp).unwrap(),
+            Control::Hello { knows_you: false }
+        );
+        s.send_control(&mut tcp, Control::Welcome).unwrap();
+    });
+    let r = dial(at, &Identity::generate(), "PC", |_| false, |_, _| true);
+    stranger.join().unwrap();
+    assert!(matches!(r, Err(Error::Stranger)), "let in: {}", r.is_ok());
+}

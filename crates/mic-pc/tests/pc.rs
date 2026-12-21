@@ -479,3 +479,55 @@ fn pairing_started_on_the_pc_first_waits_for_the_phone() {
     pc.stop();
     phone.stop();
 }
+
+/// Someone on the same Wi-Fi copies the paired phone's public announcement.
+/// The PC must neither play them nor give up on the real phone.
+#[test]
+fn an_impostor_is_not_played_and_does_not_stop_the_search() {
+    static AT: Mutex<Option<Nearby>> = Mutex::new(None);
+    let _turn = setup();
+    let real = paired_phone(0);
+    let nearby = |port| Nearby {
+        name: "Test phone".into(),
+        addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        port,
+        fingerprint: mic_link::fingerprint(&real.public()),
+        paired: true,
+    };
+    for refuses in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        *AT.lock().unwrap() = Some(nearby(listener.local_addr().unwrap().port()));
+        let impostor = std::thread::spawn(move || {
+            let (mut tcp, _) = listener.accept().unwrap();
+            let intro = mic_link::Intro {
+                version: mic_link::VERSION,
+                name: "Test phone".into(),
+                session: 5,
+            };
+            let mut s = mic_link::accept(&mut tcp, &Identity::generate(), &intro).unwrap();
+            let _ = s.recv_control(&mut tcp);
+            let say = if refuses {
+                mic_link::Control::Refuse(mic_link::Refusal::NotPaired)
+            } else {
+                mic_link::Control::Welcome
+            };
+            let _ = s.send_control(&mut tcp, say);
+            std::thread::sleep(Duration::from_millis(300));
+        });
+        let pc = Pc::start(Config {
+            may_pair: false,
+            keep_trying: true,
+            search: |_| Ok(AT.lock().unwrap().iter().cloned().collect()),
+            ..config(Target::Find)
+        })
+        .unwrap();
+        impostor.join().unwrap();
+        assert_eq!(pc.snapshot().phone, None, "refuses: {refuses}");
+        // The impostor leaves; the real phone is found without any help.
+        *AT.lock().unwrap() = Some(nearby(real.port));
+        let mut seen = vec![];
+        wait_for(&pc, Duration::from_secs(10), &mut seen, |s| s.state == State::Live);
+        pc.stop();
+    }
+    real.stop();
+}
