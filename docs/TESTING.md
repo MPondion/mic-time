@@ -253,3 +253,7 @@ Disconnect, window modes, tray actions and hotkeys: covered by tests with a made
 - Windows 10, VoiceMeeter
 - Discord and WhatsApp
 - A clean one-hour run on an idle PC. The second attempt (2026-12-17) ran the full hour through VB-CABLE with a steady tone: 360,000 packets, none lost, late or skipped, and the delay always came back to 10 ms. But the output ran dry 5 times and the tone had 10 clicks, at times when I was building the app and the phone app on the same PC. The peak level was also 1.13 against 0.5 sent, so something else may have played into the cable. The third attempt (2026-12-18, PC idle overnight, echo removal off): 360,000 packets, none lost or late, the output never ran dry and the delay held at 10 ms. But at 15 minutes one event cost about 0.6 s: 60 packets skipped to catch up and a burst of clicks, with a peak of 2.73 against 0.5 sent, so the cable briefly carried something loud or stalled. 51 clicks in all, the rest isolated. Not explained yet; candidates are Windows power saving (the screen turns off after 10 minutes without input) or another app using the cable. Next: log the time of each skip and click, and repeat with the screen kept on
+
+## Beta 0.1, 2026-12-21
+
+The signed phone app and the release build of the Windows program were paired and used in a short real call on the Galaxy A54 and the Windows 11 PC: reported as working well. The only recorded break was a deliberate Stop and Start on the phone. The fix for growing delay has not been confirmed in a session of several hours.
