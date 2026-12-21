@@ -1,0 +1,14 @@
+# Checked with `cargo deny check`: known security holes, licences and sources.
+[graph]
+targets = ["x86_64-pc-windows-msvc", "aarch64-linux-android"]
+
+[licenses]
+allow = []
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

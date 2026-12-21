@@ -136,7 +136,6 @@ class ScreensTest {
         assertEquals(Motion.Slow, chosen)
     }
 
-    @Config(qualifiers = "w320dp-h640dp", fontScale = 2.0f)
     @Test fun forgetting_a_pc_takes_a_second_tap() {
         var gone: PcRow? = null
         val pc = PcRow("MY-PC", "B3-70")
@@ -154,6 +153,7 @@ class ScreensTest {
         assertTrue(opened)
     }
 
+    @Config(qualifiers = "w320dp-h640dp", fontScale = 2.0f)
     @Test fun paired_buttons_stack_at_large_text() {
         rule.setContent {
             MicTheme(dark = false) { PairingScreen(PairState("MY-PC", "361 408", false), {}) }
