@@ -1,3 +1,4 @@
+import java.util.Properties
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
 
@@ -11,7 +12,7 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     buildToolsVersion = "37.0.0"
     defaultConfig {
-        // Placeholder. The real ID is chosen with the app's name.
+        // Fixed for good: Android treats another ID as another app.
         applicationId = "io.github.mpondion.mictime"
         minSdk = 29
         // 37 adds a local-network permission. Raise it together with pairing (M3).
@@ -20,13 +21,25 @@ android {
         versionName = "0.1"
         ndk { abiFilters += "arm64-v8a" }
     }
+    // The release key stays outside the repository: a properties file with storeFile, storePassword,
+    // keyAlias and keyPassword, named by MIC_SIGNING. Without it, builds use the local debug key.
+    val signing = System.getenv("MIC_SIGNING")?.let { path ->
+        Properties().apply { File(path).inputStream().use(::load) }
+    }
+    signingConfigs {
+        if (signing != null) create("release") {
+            storeFile = File(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // For testing only. The store build gets its own key (a later milestone).
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (signing != null) "release" else "debug")
         }
     }
     buildFeatures { compose = true }
