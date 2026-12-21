@@ -201,6 +201,29 @@ Only normal capture gets near the budget, at about 45 ms more delay and uneven a
 
 Liam chose complexity 5 and kept the low-latency capture (2026-12-20). Release build, app hidden, same call running: 17% of a core (`mic-engine` 10%, `AAudio` 6.5%), phone mic 8 ms, voice to PC 50 to 55 ms, nothing lost. Within the new budget of 20% (Liam, 2026-12-20; it was 5%). In one of two runs the phone's service stopped after about 10 seconds with nothing in the crash log; the second run held for the full 3 minutes. Watch for it.
 
+### Lag spikes, 2026-12-21
+
+After 5 to 8 hours of gaming and calls, one complaint: now and then the voice came a second or two late, then recovered. That session kept no record, so the cause was found by simulating Wi-Fi stalls (`crates/mic-core/tests/spikes.rs`). After a stall of 600 ms whose backlog drains slowly:
+
+| Time after the stall | Voice late, before | Voice late, after the fix |
+|---|---|---|
+| 1 s | 630 ms | at most 110 ms once the network has caught up |
+| 2 s | 340 ms | same |
+| 4 s | 140 ms | same |
+
+So Wi-Fi stalls start it and the app was slow to recover. Not confirmed yet in a real session. The PC now also reads packets at audio priority, the phone marks its packets as voice, and Settings > Sound breaks (and `connection.log` in the settings folder) says whether a break came from the network or a busy PC.
+
+### Security round, 2026-12-21
+
+- **Hole found and fixed:** a device copying the paired phone's announcement could answer as the phone and be played without any code. The PC now accepts only keys it saved. Both attack tests failed before the fix.
+- Names from the other side lose hidden and direction-changing characters. The handshake has one deadline of a few seconds (a byte now and then used to keep a place). Taps through another app's window on the phone are ignored.
+- `cargo deny check advisories sources` and `npm audit`: nothing known. No keys or passwords in the git history.
+- Known and accepted: someone on the same Wi-Fi can block or disturb the connection.
+
+### Desktop refinements, 2026-12-21
+
+Disconnect, window modes, tray actions and hotkeys: covered by tests with a made-up engine, and the release program was opened once with an empty settings folder. Pressing a hotkey inside a full-screen game, and the tray actions by hand, are not tested yet.
+
 ### Desktop app, not tested yet
 
 - A real Discord or WhatsApp call
