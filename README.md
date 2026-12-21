@@ -52,6 +52,8 @@ What it protects, what it does not, and how to report a problem: [SECURITY.md](S
 
 A Rust engine shared by phone and PC, a Kotlin app with Jetpack Compose on the phone, and Tauri, React and WASAPI on Windows. Real-time audio never runs in a web view. Design: [docs/DESIGN.md](docs/DESIGN.md). What has been measured and what has not: [docs/TESTING.md](docs/TESTING.md).
 
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+
 ## Licence
 
 MIT or Apache-2.0, at your choice: [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE). Each release lists the licences of the libraries it contains.
